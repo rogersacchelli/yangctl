@@ -109,6 +109,24 @@ func Fetch(ctx context.Context, g Getter) (*Library, []string, error) {
 	return lib, warns, nil
 }
 
+// FetchContentID reads only the yang-library content-id, which changes
+// whenever the module set does. It is "" if the device has none.
+func FetchContentID(ctx context.Context, g Getter) (string, error) {
+	data, err := g.Get(ctx, `<yang-library xmlns="`+nsYangLib+`"><content-id/></yang-library>`)
+	if err != nil {
+		return "", err
+	}
+	var root struct {
+		YL struct {
+			ContentID string `xml:"content-id"`
+		} `xml:"yang-library"`
+	}
+	if err := xml.Unmarshal(wrap(data), &root); err != nil {
+		return "", fmt.Errorf("parsing yang-library content-id: %w", err)
+	}
+	return strings.TrimSpace(root.YL.ContentID), nil
+}
+
 // ---- RFC 8525 ----
 
 type xmlYLSubmodule struct {

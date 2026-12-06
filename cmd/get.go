@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -38,49 +39,59 @@ filters list entries on the client:
 
 json is RFC 7951 style; xml is the reply data, re-indented.`
 
-var getCmd = &cobra.Command{
-	Use:   "get <path> [leaf...]",
-	Short: "Read operational state and config",
-	Long: `Reads config and state data at a schema path.
+func newGetCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "get <path> [leaf...]",
+		Short: "Read operational state and config",
+		Long: `Reads config and state data at a schema path.
 
 Uses <get-data> on the operational datastore when the device supports NMDA
 (ietf-netconf-nmda), else <get>. Legacy *-state trees (e.g. /hardware-state)
 always use <get>. --rpc forces one.
 
 ` + getLong,
-	Example: `  yangctl get olt1 /hardware-state/component
+		Example: `  yangctl get olt1 /hardware-state/component
   yangctl get olt1 /hardware-state/component class parent state/oper-state
   yangctl get olt1 /hardware-state/component -c name,class,model-name,state/oper-state
   yangctl get olt1 /interfaces-state/interface --where oper-status=up
   yangctl get olt1 /hardware-state/component[name=Board-1] -o json`,
-	Args:              cobra.MinimumNArgs(1),
-	ValidArgsFunction: completeGetArgs,
-	RunE:              func(cmd *cobra.Command, args []string) error { return runGet(cmd, args[0], args[1:], false) },
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: completeGetArgs,
+		RunE:              func(cmd *cobra.Command, args []string) error { return runGet(cmd, args[0], args[1:], false) },
+	}
+	getFlags(c)
+	c.Flags().StringVar(&getOpts.rpc, "rpc", "auto", "auto|get|get-data")
+	return c
 }
 
-var getConfigCmd = &cobra.Command{
-	Use:   "get-config <path> [leaf...]",
-	Short: "Read configuration from the running datastore",
-	Long: `Reads configuration at a schema path with <get-config> on running.
+func newGetConfigCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "get-config <path> [leaf...]",
+		Short: "Read configuration from the running datastore",
+		Long: `Reads configuration at a schema path with <get-config> on running.
 
 ` + getLong,
-	Example: `  yangctl get-config olt1 /hardware/component
+		Example: `  yangctl get-config olt1 /hardware/component
   yangctl get-config olt1 /interfaces/interface -c name,type,enabled`,
-	Args:              cobra.MinimumNArgs(1),
-	ValidArgsFunction: completeGetArgs,
-	RunE:              func(cmd *cobra.Command, args []string) error { return runGet(cmd, args[0], args[1:], true) },
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: completeGetArgs,
+		RunE:              func(cmd *cobra.Command, args []string) error { return runGet(cmd, args[0], args[1:], true) },
+	}
+	getFlags(c)
+	return c
 }
 
+// The commands are built by functions so the shell can make fresh copies.
 func init() {
-	for _, c := range []*cobra.Command{getCmd, getConfigCmd} {
-		f := c.Flags()
-		f.StringVarP(&getOpts.output, "output", "o", "", "tree|table|json|xml (default: table for lists, else tree)")
-		f.StringSliceVarP(&getOpts.columns, "columns", "c", nil, "table columns, relative paths (implies -o table)")
-		f.StringArrayVarP(&getOpts.where, "where", "w", nil, "keep list entries where column=glob (or !=); repeatable")
-		f.StringVar(&getOpts.withDefaults, "with-defaults", "", "report-all|trim|explicit|report-all-tagged")
-		rootCmd.AddCommand(c)
-	}
-	getCmd.Flags().StringVar(&getOpts.rpc, "rpc", "auto", "auto|get|get-data")
+	rootCmd.AddCommand(newGetCmd(), newGetConfigCmd())
+}
+
+func getFlags(c *cobra.Command) {
+	f := c.Flags()
+	f.StringVarP(&getOpts.output, "output", "o", "", "tree|table|json|xml (default: table for lists, else tree)")
+	f.StringSliceVarP(&getOpts.columns, "columns", "c", nil, "table columns, relative paths (implies -o table)")
+	f.StringArrayVarP(&getOpts.where, "where", "w", nil, "keep list entries where column=glob (or !=); repeatable")
+	f.StringVar(&getOpts.withDefaults, "with-defaults", "", "report-all|trim|explicit|report-all-tagged")
 }
 
 func runGet(cmd *cobra.Command, path string, leaves []string, configOnly bool) error {
@@ -162,21 +173,20 @@ func runGet(cmd *cobra.Command, path string, leaves []string, configOnly bool) e
 		}
 	}
 
-	_, c, err := connect(cmd)
-	if err != nil {
-		return err
-	}
-	defer closeClient(c)
 	q := nc.Query{Subtree: query.Filter(chain, segs, selections...), WithDefaults: getOpts.withDefaults}
 	var data []byte
-	switch rpc {
-	case "get-config":
-		data, err = c.GetConfig(cmd.Context(), q)
-	case "get-data":
-		data, err = c.GetData(cmd.Context(), "operational", q)
-	default:
-		data, err = c.GetQ(cmd.Context(), q)
-	}
+	err = withClient(cmd, func(ctx context.Context, c *nc.Client) error {
+		var err error
+		switch rpc {
+		case "get-config":
+			data, err = c.GetConfig(ctx, q)
+		case "get-data":
+			data, err = c.GetData(ctx, "operational", q)
+		default:
+			data, err = c.GetQ(ctx, q)
+		}
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("%s: %w", rpc, err)
 	}

@@ -96,6 +96,15 @@ func Dial(ctx context.Context, p *config.Profile) (*Client, error) {
 // Close ends the session.
 func (c *Client) Close(ctx context.Context) error { return c.sess.Close(ctx) }
 
+// Abort drops the connection without a close-session, unblocking an RPC
+// stuck reading its reply. The session is lost afterwards.
+func (c *Client) Abort() {
+	if c.lost == nil {
+		c.lost = &lostError{errors.New("session aborted")}
+	}
+	_ = c.tr.Close()
+}
+
 // Capabilities returns the server's hello capabilities.
 func (c *Client) lose(err error) error {
 	c.lost = &lostError{err}

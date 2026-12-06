@@ -30,23 +30,30 @@ var (
 	}
 )
 
-var schemaListCmd = &cobra.Command{
-	Use:   "list [filter]",
-	Short: "List the profile's modules (from the last sync)",
-	Long: `Lists the modules and submodules the device advertised, from the last
+func newSchemaListCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "list [filter]",
+		Short: "List the profile's modules (from the last sync)",
+		Long: `Lists the modules and submodules the device advertised, from the last
 schema sync. An optional filter keeps modules whose name contains it.
 
 TYPE is implement, import (import-only) or discovered (not listed by the
 device, fetched to satisfy an import). DEVIATED BY lists the modules that
 deviate the module.`,
-	Args: cobra.MaximumNArgs(1),
-	RunE: runSchemaList,
+		Args: cobra.MaximumNArgs(1),
+		RunE: runSchemaList,
+	}
+	viewOutputFlag(c)
+	c.Flags().BoolVar(&listOpts.implemented, "implemented", false, "only implemented modules")
+	c.Flags().BoolVar(&listOpts.deviated, "deviated", false, "only modules that have deviations")
+	return c
 }
 
-var schemaTreeCmd = &cobra.Command{
-	Use:   "tree [path]",
-	Short: "Show the schema tree (offline)",
-	Long: `Prints the schema tree from the profile's index, pyang style, with
+func newSchemaTreeCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "tree [path]",
+		Short: "Show the schema tree (offline)",
+		Long: `Prints the schema tree from the profile's index, pyang style, with
 augmentations and deviations applied:
 
   +--rw  configuration    +--ro  state (config false)
@@ -57,48 +64,54 @@ augmentations and deviations applied:
 Paths are prefix-free, e.g. /hardware/component. Key predicates are
 accepted and ignored: /hardware/component[name=Board-1]/state.
 Use module:name to pick between same-named nodes from different modules.`,
-	Example: `  yangctl schema tree olt1                       # everything
+		Example: `  yangctl schema tree olt1                       # everything
   yangctl schema tree olt1 -d 1                  # top-level nodes only
   yangctl schema tree olt1 /hardware-state/component --state`,
-	Args:              cobra.MaximumNArgs(1),
-	ValidArgsFunction: completeSchemaPath,
-	RunE:              runSchemaTree,
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completeSchemaPath,
+		RunE:              runSchemaTree,
+	}
+	viewOutputFlag(c)
+	c.Flags().IntVarP(&treeOpts.depth, "depth", "d", 0, "levels to print below the path (0 = all)")
+	c.Flags().BoolVar(&treeOpts.configOnly, "config", false, "only configuration (rw) nodes")
+	c.Flags().BoolVar(&treeOpts.state, "state", false, "only subtrees that contain state (ro) nodes")
+	c.MarkFlagsMutuallyExclusive("config", "state")
+	return c
 }
 
-var schemaFindCmd = &cobra.Command{
-	Use:   "find <pattern>",
-	Short: "Search node names in the schema (offline)",
-	Long: `Finds schema nodes by name and prints their paths, with list keys shown
+func newSchemaFindCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "find <pattern>",
+		Short: "Search node names in the schema (offline)",
+		Long: `Finds schema nodes by name and prints their paths, with list keys shown
 as [key] hints.
 
 The pattern is matched case-insensitively against node names: as a substring,
 or as a glob if it contains * ? or [. A pattern containing / is matched
 against the whole path instead (e.g. 'hardware*/serial-num').`,
-	Example: `  yangctl schema find olt1 serial
+		Example: `  yangctl schema find olt1 serial
   yangctl schema find olt1 'oper-stat*' --state
   yangctl schema find olt1 '/interfaces-state/*/oper-status'`,
-	Args: cobra.ExactArgs(1),
-	RunE: runSchemaFind,
+		Args: cobra.ExactArgs(1),
+		RunE: runSchemaFind,
+	}
+	viewOutputFlag(c)
+	c.Flags().IntVarP(&findOpts.limit, "limit", "n", 0, "stop after this many matches (0 = all)")
+	c.Flags().BoolVar(&findOpts.configOnly, "config", false, "only configuration (rw) nodes")
+	c.Flags().BoolVar(&findOpts.state, "state", false, "only state (ro) nodes")
+	c.Flags().BoolVar(&findOpts.descriptions, "description", false, "also match the first line of descriptions")
+	c.MarkFlagsMutuallyExclusive("config", "state")
+	return c
 }
 
+// The commands are built by functions so the shell can make fresh copies
+// (binding a flag resets its variable to the default).
 func init() {
-	for _, c := range []*cobra.Command{schemaListCmd, schemaTreeCmd, schemaFindCmd} {
-		c.Flags().StringVarP(&viewOutput, "output", "o", "text", "output format: text|json")
-		schemaCmd.AddCommand(c)
-	}
-	schemaListCmd.Flags().BoolVar(&listOpts.implemented, "implemented", false, "only implemented modules")
-	schemaListCmd.Flags().BoolVar(&listOpts.deviated, "deviated", false, "only modules that have deviations")
+	schemaCmd.AddCommand(newSchemaListCmd(), newSchemaTreeCmd(), newSchemaFindCmd())
+}
 
-	schemaTreeCmd.Flags().IntVarP(&treeOpts.depth, "depth", "d", 0, "levels to print below the path (0 = all)")
-	schemaTreeCmd.Flags().BoolVar(&treeOpts.configOnly, "config", false, "only configuration (rw) nodes")
-	schemaTreeCmd.Flags().BoolVar(&treeOpts.state, "state", false, "only subtrees that contain state (ro) nodes")
-	schemaTreeCmd.MarkFlagsMutuallyExclusive("config", "state")
-
-	schemaFindCmd.Flags().IntVarP(&findOpts.limit, "limit", "n", 0, "stop after this many matches (0 = all)")
-	schemaFindCmd.Flags().BoolVar(&findOpts.configOnly, "config", false, "only configuration (rw) nodes")
-	schemaFindCmd.Flags().BoolVar(&findOpts.state, "state", false, "only state (ro) nodes")
-	schemaFindCmd.Flags().BoolVar(&findOpts.descriptions, "description", false, "also match the first line of descriptions")
-	schemaFindCmd.MarkFlagsMutuallyExclusive("config", "state")
+func viewOutputFlag(c *cobra.Command) {
+	c.Flags().StringVarP(&viewOutput, "output", "o", "text", "output format: text|json")
 }
 
 func checkOutput() error {
@@ -111,6 +124,9 @@ func checkOutput() error {
 // loadIndex opens the device's cached index without connecting to it.
 func loadIndex(cmd *cobra.Command) (string, *schema.Index, error) {
 	name := device
+	if activeShell != nil {
+		return name, activeShell.ix, nil
+	}
 	st, err := openStore()
 	if err != nil {
 		return "", nil, err
