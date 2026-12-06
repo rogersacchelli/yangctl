@@ -59,6 +59,7 @@ Cobra + Viper, `openconfig/goyang` (YANG parsing), `scrapligo` or `nemith/netcon
   certificate subtrees in nokia-debug, ipfix, syslog, licensing): ~25 warnings on the FX, not yet fixed.
 
 ## Status
-- Scaffolded; `schema sync` implemented and tested against netopeer2 (see README for layout).
+- `schema sync|list|tree|find` implemented; tested against netopeer2 and the FX NT (see README).
+- Schema paths: `internal/schema/path.go` (ParsePath/Resolve), reusable for get/get-config filters.
 - NETCONF lib is `nemith.io/netconf` (module path moved from github.com/nemith/netconf).
-- Next: `schema list|tree|find` over the index, then `get` / `get-config`.
+- Next: `get` / `get-config` (path → subtree filter with namespaces, NMDA get-data vs get).

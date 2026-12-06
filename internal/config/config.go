@@ -66,6 +66,30 @@ func LoadDotEnv() {
 	}
 }
 
+// ProfileName returns the selected profile name without needing a complete
+// profile: --profile > YANGCTL_PROFILE > default-profile in the config > "default".
+// Offline commands (schema list/tree/find, completion) use it.
+func ProfileName(fs *pflag.FlagSet) (string, error) {
+	if f := fs.Lookup(KeyProfile); f != nil && f.Changed {
+		return f.Value.String(), nil
+	}
+	if p := os.Getenv("YANGCTL_PROFILE"); p != "" {
+		return p, nil
+	}
+	home, err := Home()
+	if err != nil {
+		return "", err
+	}
+	cfg, err := readYAML(filepath.Join(home, "config"), false)
+	if err != nil {
+		return "", err
+	}
+	if p := cfg.GetString("default-profile"); p != "" {
+		return p, nil
+	}
+	return "default", nil
+}
+
 // Resolve builds the profile from files, env and the given flags.
 // Flags named like the Key* constants are bound when present in fs.
 func Resolve(fs *pflag.FlagSet) (*Profile, error) {

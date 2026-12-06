@@ -1,0 +1,448 @@
+package cmd
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"path"
+	"sort"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+
+	"yangctl/internal/config"
+	"yangctl/internal/schema"
+)
+
+var (
+	viewOutput string // -o for the schema view commands: text|json
+
+	listOpts struct{ implemented, deviated bool }
+	treeOpts struct {
+		depth             int
+		configOnly, state bool
+	}
+	findOpts struct {
+		limit             int
+		configOnly, state bool
+		descriptions      bool
+	}
+)
+
+var schemaListCmd = &cobra.Command{
+	Use:   "list [filter]",
+	Short: "List the profile's modules (from the last sync)",
+	Long: `Lists the modules and submodules the device advertised, from the last
+schema sync. An optional filter keeps modules whose name contains it.
+
+TYPE is implement, import (import-only) or discovered (not listed by the
+device, fetched to satisfy an import). DEVIATED BY lists the modules that
+deviate the module.`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: runSchemaList,
+}
+
+var schemaTreeCmd = &cobra.Command{
+	Use:   "tree [path]",
+	Short: "Show the schema tree (offline)",
+	Long: `Prints the schema tree from the profile's index, pyang style, with
+augmentations and deviations applied:
+
+  +--rw  configuration    +--ro  state (config false)
+  name*  list or leaf-list, with [keys] for lists
+  name!  presence container
+  pfx:name  node added by another module (augment)
+
+Paths are prefix-free, e.g. /hardware/component. Key predicates are
+accepted and ignored: /hardware/component[name=Board-LT2]/state.
+Use module:name to pick between same-named nodes from different modules.`,
+	Example: `  yangctl schema tree                       # everything
+  yangctl schema tree -d 1                  # top-level nodes only
+  yangctl schema tree /hardware-state/component --state`,
+	Args:              cobra.MaximumNArgs(1),
+	ValidArgsFunction: completeSchemaPath,
+	RunE:              runSchemaTree,
+}
+
+var schemaFindCmd = &cobra.Command{
+	Use:   "find <pattern>",
+	Short: "Search node names in the schema (offline)",
+	Long: `Finds schema nodes by name and prints their paths, with list keys shown
+as [key] hints.
+
+The pattern is matched case-insensitively against node names: as a substring,
+or as a glob if it contains * ? or [. A pattern containing / is matched
+against the whole path instead (e.g. 'hardware*/serial-num').`,
+	Example: `  yangctl schema find serial
+  yangctl schema find 'oper-stat*' --state
+  yangctl schema find '/interfaces-state/*/oper-status'`,
+	Args: cobra.ExactArgs(1),
+	RunE: runSchemaFind,
+}
+
+func init() {
+	for _, c := range []*cobra.Command{schemaListCmd, schemaTreeCmd, schemaFindCmd} {
+		c.Flags().StringVarP(&viewOutput, "output", "o", "text", "output format: text|json")
+		schemaCmd.AddCommand(c)
+	}
+	schemaListCmd.Flags().BoolVar(&listOpts.implemented, "implemented", false, "only implemented modules")
+	schemaListCmd.Flags().BoolVar(&listOpts.deviated, "deviated", false, "only modules that have deviations")
+
+	schemaTreeCmd.Flags().IntVarP(&treeOpts.depth, "depth", "d", 0, "levels to print below the path (0 = all)")
+	schemaTreeCmd.Flags().BoolVar(&treeOpts.configOnly, "config", false, "only configuration (rw) nodes")
+	schemaTreeCmd.Flags().BoolVar(&treeOpts.state, "state", false, "only subtrees that contain state (ro) nodes")
+	schemaTreeCmd.MarkFlagsMutuallyExclusive("config", "state")
+
+	schemaFindCmd.Flags().IntVarP(&findOpts.limit, "limit", "n", 0, "stop after this many matches (0 = all)")
+	schemaFindCmd.Flags().BoolVar(&findOpts.configOnly, "config", false, "only configuration (rw) nodes")
+	schemaFindCmd.Flags().BoolVar(&findOpts.state, "state", false, "only state (ro) nodes")
+	schemaFindCmd.Flags().BoolVar(&findOpts.descriptions, "description", false, "also match the first line of descriptions")
+	schemaFindCmd.MarkFlagsMutuallyExclusive("config", "state")
+}
+
+func checkOutput() error {
+	if viewOutput != "text" && viewOutput != "json" {
+		return fmt.Errorf("unknown output format %q (want text or json)", viewOutput)
+	}
+	return nil
+}
+
+// loadIndex opens the selected profile's index without touching the device.
+func loadIndex(cmd *cobra.Command) (string, *schema.Index, error) {
+	name, err := config.ProfileName(cmd.Flags())
+	if err != nil {
+		return "", nil, err
+	}
+	st, err := openStore()
+	if err != nil {
+		return "", nil, err
+	}
+	ix, err := schema.Load(st, name)
+	if err != nil {
+		return "", nil, err
+	}
+	if ix == nil {
+		return "", nil, fmt.Errorf("no schema index for profile %q: run `yangctl -p %s schema sync`", name, name)
+	}
+	return name, ix, nil
+}
+
+func writeJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+// ---- list ----
+
+func runSchemaList(cmd *cobra.Command, args []string) error {
+	if err := checkOutput(); err != nil {
+		return err
+	}
+	name, err := config.ProfileName(cmd.Flags())
+	if err != nil {
+		return err
+	}
+	st, err := openStore()
+	if err != nil {
+		return err
+	}
+	man, err := st.LoadManifest(name)
+	if err != nil {
+		return err
+	}
+	if man == nil || man.Library == nil {
+		return fmt.Errorf("profile %q was never synced: run `yangctl -p %s schema sync`", name, name)
+	}
+
+	filter := ""
+	if len(args) == 1 {
+		filter = strings.ToLower(args[0])
+	}
+	type row struct {
+		Name       string   `json:"name"`
+		Revision   string   `json:"revision,omitempty"`
+		Type       string   `json:"type"`
+		Namespace  string   `json:"namespace,omitempty"`
+		Features   []string `json:"features,omitempty"`
+		DeviatedBy []string `json:"deviated-by,omitempty"`
+		Submodules []string `json:"submodules,omitempty"`
+		Cached     bool     `json:"cached"`
+	}
+	var rows []row
+	for _, m := range man.Library.Modules {
+		if filter != "" && !strings.Contains(strings.ToLower(m.Name), filter) {
+			continue
+		}
+		if listOpts.implemented && !m.Implemented {
+			continue
+		}
+		if listOpts.deviated && len(m.Deviations) == 0 {
+			continue
+		}
+		r := row{Name: m.Name, Revision: m.Revision, Type: "import", Namespace: m.Namespace,
+			Features: m.Features, DeviatedBy: m.Deviations, Cached: m.Key != ""}
+		switch {
+		case m.Implemented:
+			r.Type = "implement"
+		case m.Discovered:
+			r.Type = "discovered"
+		}
+		for _, s := range m.Submodules {
+			r.Submodules = append(r.Submodules, s.Name)
+		}
+		rows = append(rows, r)
+	}
+
+	out := cmd.OutOrStdout()
+	if viewOutput == "json" {
+		return writeJSON(out, rows)
+	}
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "MODULE\tREVISION\tTYPE\tDEVIATED BY")
+	for _, r := range rows {
+		rev := r.Revision
+		if rev == "" {
+			rev = "-"
+		}
+		typ := r.Type
+		if !r.Cached {
+			typ += " (missing)"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.Name, rev, typ, strings.Join(r.DeviatedBy, ", "))
+		for _, s := range r.Submodules {
+			fmt.Fprintf(tw, "  └ %s\t\tsubmodule\t\n", s)
+		}
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	lib := man.Library
+	fmt.Fprintf(out, "\n%d of %d modules · profile %s · from %s", len(rows), len(lib.Modules), name, lib.Source)
+	if lib.ContentID != "" {
+		fmt.Fprintf(out, " (content-id %s)", lib.ContentID)
+	}
+	fmt.Fprintf(out, " · synced %s\n", man.Synced.Local().Format("2006-01-02 15:04"))
+	return nil
+}
+
+// ---- tree ----
+
+func runSchemaTree(cmd *cobra.Command, args []string) error {
+	if err := checkOutput(); err != nil {
+		return err
+	}
+	_, ix, err := loadIndex(cmd)
+	if err != nil {
+		return err
+	}
+	opt := schema.TreeOptions{Depth: treeOpts.depth, ConfigOnly: treeOpts.configOnly, StateOnly: treeOpts.state}
+	out := cmd.OutOrStdout()
+
+	var chain []*schema.Node
+	if len(args) == 1 {
+		if chain, err = ix.Resolve(args[0]); err != nil {
+			return err
+		}
+	}
+
+	if viewOutput == "json" {
+		depth := 0
+		if opt.Depth > 0 {
+			depth = opt.Depth + 1
+		}
+		if len(chain) == 0 {
+			var roots []*schema.JSONNode
+			for _, r := range ix.Roots {
+				roots = append(roots, schema.ToJSON(r, "/"+r.Name, max(depth-1, 0)))
+			}
+			return writeJSON(out, roots)
+		}
+		return writeJSON(out, schema.ToJSON(chain[len(chain)-1], schema.FormatPath(chain, true), depth))
+	}
+
+	if len(chain) == 0 {
+		schema.WriteTree(out, ix.Roots, "", opt)
+		return nil
+	}
+	n := chain[len(chain)-1]
+	parentModule := ""
+	if len(chain) > 1 {
+		parentModule = chain[len(chain)-2].Module
+	}
+	fmt.Fprintf(out, "%s  (%s, %s)\n", schema.FormatPath(chain, true), n.Kind, n.Module)
+	// Print the node itself as the single top entry, then its subtree.
+	if opt.Depth > 0 {
+		opt.Depth++
+	}
+	schema.WriteTree(out, []*schema.Node{n}, nonEmpty(parentModule, n.Module), opt)
+	return nil
+}
+
+func nonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// ---- find ----
+
+func runSchemaFind(cmd *cobra.Command, args []string) error {
+	if err := checkOutput(); err != nil {
+		return err
+	}
+	_, ix, err := loadIndex(cmd)
+	if err != nil {
+		return err
+	}
+	match, err := matcher(args[0])
+	if err != nil {
+		return err
+	}
+
+	type hit struct {
+		chain []*schema.Node
+		path  string
+	}
+	var hits []hit
+	ix.Walk(func(chain []*schema.Node) bool {
+		if findOpts.limit > 0 && len(hits) >= findOpts.limit {
+			return false
+		}
+		n := chain[len(chain)-1]
+		if findOpts.configOnly && !n.Config {
+			return false // nothing under a ro node is rw
+		}
+		if findOpts.state && n.Config {
+			return true // keep walking, report only ro nodes
+		}
+		if match(n, chain) {
+			hits = append(hits, hit{chain, schema.FormatPath(chain, true)})
+		}
+		return true
+	})
+
+	out := cmd.OutOrStdout()
+	if viewOutput == "json" {
+		res := make([]*schema.JSONNode, 0, len(hits))
+		for _, h := range hits {
+			res = append(res, schema.ToJSON(h.chain[len(h.chain)-1], h.path, 1))
+		}
+		return writeJSON(out, res)
+	}
+	if len(hits) == 0 {
+		return fmt.Errorf("no schema node matches %q", args[0])
+	}
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	for _, h := range hits {
+		n := h.chain[len(h.chain)-1]
+		typ := n.Kind.String()
+		if n.Type != "" {
+			typ = n.Type
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", h.path, access(n), typ, n.Module)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if findOpts.limit > 0 && len(hits) >= findOpts.limit {
+		fmt.Fprintf(cmd.ErrOrStderr(), "(stopped after %d matches; use --limit 0 for all)\n", findOpts.limit)
+	}
+	return nil
+}
+
+func access(n *schema.Node) string {
+	if n.Config {
+		return "rw"
+	}
+	return "ro"
+}
+
+// matcher builds the predicate for a find pattern.
+func matcher(pattern string) (func(*schema.Node, []*schema.Node) bool, error) {
+	p := strings.ToLower(pattern)
+	glob := strings.ContainsAny(p, "*?[")
+	if glob {
+		if _, err := path.Match(p, ""); err != nil {
+			return nil, fmt.Errorf("bad pattern %q: %w", pattern, err)
+		}
+	}
+	text := func(n *schema.Node, chain []*schema.Node) []string {
+		var ts []string
+		if strings.Contains(p, "/") {
+			ts = append(ts, strings.ToLower(schema.FormatPath(chain, false)))
+		} else {
+			ts = append(ts, strings.ToLower(n.Name))
+		}
+		if findOpts.descriptions && n.Description != "" {
+			ts = append(ts, strings.ToLower(n.Description))
+		}
+		return ts
+	}
+	return func(n *schema.Node, chain []*schema.Node) bool {
+		for _, t := range text(n, chain) {
+			if glob {
+				if ok, _ := path.Match(p, t); ok {
+					return true
+				}
+				continue
+			}
+			if strings.Contains(t, p) {
+				return true
+			}
+		}
+		return false
+	}, nil
+}
+
+// ---- completion ----
+
+// completeSchemaPath completes schema paths from the cached index, one
+// segment at a time.
+func completeSchemaPath(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if len(args) > 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	_, ix, err := loadIndex(cmd)
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	return pathCompletions(ix, toComplete), cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
+}
+
+func pathCompletions(ix *schema.Index, toComplete string) []string {
+	if !strings.HasPrefix(toComplete, "/") {
+		toComplete = "/" + toComplete
+	}
+	i := strings.LastIndexByte(toComplete, '/')
+	parent, partial := toComplete[:i], toComplete[i+1:]
+	// Don't complete inside a key predicate.
+	if strings.Count(partial, "[") > strings.Count(partial, "]") {
+		return nil
+	}
+	children := ix.Roots
+	if parent != "" {
+		chain, err := ix.Resolve(parent)
+		if err != nil || len(chain) == 0 {
+			return nil
+		}
+		children = chain[len(chain)-1].Children
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, c := range children {
+		if !strings.HasPrefix(c.Name, partial) || seen[c.Name] {
+			continue
+		}
+		seen[c.Name] = true
+		s := parent + "/" + c.Name
+		if len(c.Children) > 0 {
+			s += "/"
+		}
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
+}

@@ -3,7 +3,7 @@
 A read-only, schema-driven NETCONF explorer. It learns the YANG schema from the
 device (standard or vendor modules) and caches it for offline browsing and completion.
 
-Status: 0.0.1 in progress. `schema sync` is implemented.
+Status: 0.0.1 in progress. `schema sync|list|tree|find` are implemented.
 
 ## Build
 
@@ -64,6 +64,28 @@ yangctl -p fx schema sync --models ./yang   # use local files where get-schema i
    the data tree with augments and deviations applied, `deviate not-supported`
    nodes removed, and choice/case flattened into prefix-free paths. The index is
    rebuilt only when the module set changes.
+
+## Browsing the schema (offline)
+
+These read the cache from the last sync and never contact the device.
+
+```sh
+yangctl schema list                    # modules: revision, implement/import, deviated by
+yangctl schema list hardware --deviated
+yangctl schema tree -d 1               # top-level nodes, grouped by module
+yangctl schema tree /hardware-state/component --state
+yangctl schema find serial             # paths whose node name contains "serial"
+yangctl schema find 'oper-stat*' --state
+yangctl schema find '/interfaces-state/*/oper-status'
+```
+
+The tree is pyang style: `rw`/`ro` for config/state, `*` lists and leaf-lists
+(with `[keys]`), `!` presence containers, and `prefix:name` for nodes added by
+another module's augment. Paths are prefix-free (`/hardware/component[name=X]`);
+use `module:name` to pick between same-named nodes. `-o json` on all three.
+
+Shell completion of paths comes from the same cache:
+`source <(yangctl completion bash)` (or zsh/fish).
 
 ## Dev target
 
