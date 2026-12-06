@@ -65,6 +65,14 @@ Cobra + Viper, `openconfig/goyang` (YANG parsing), `scrapligo` or `nemith/netcon
 - `action-rpc@2025-06-15`: get-schema returns invalid-value (MGMT_CORE #2301); index fine without it.
 - `netconf-state/capabilities` is not implemented (unknown-element).
 
+## Findings on the LT2 board (device `fx.lt2`, same host, port 834)
+- ConfD (tail-f) like the NT: base 1.0/1.1 (chunked works), yang-library 1.1, NMDA implemented, :xpath.
+- 1029 modules/submodules (768 implemented); full sync ~1m15s; index 97 roots, 8209 nodes; 37 warnings,
+  all known goyang limitations (uses-augments, TLS/choice deviation targets, bbf-sim:software-name).
+- State in legacy trees: /hardware-state, /interfaces-state (xPON ONU presence under
+  channel-termination/onus-present-on-local-channel-termination). ONU config under /onus/onu (emulated mount).
+- FWLT-C, serial AA2442FS2ER (= NT's Board-LT2); 16 cages, optics in C1 and C16 (GPON + XGS combo).
+
 ## goyang limitations (worked around in internal/schema)
 - `Process()` returns before applying augments/deviations if any import fails or any module has an
   entry error (e.g. FX `nokia-software-digital-signature-verification`: unknown type bbf-sim:software-name).
