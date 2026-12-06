@@ -8,6 +8,35 @@ Read only: yangctl never edits configuration.
 
 ## Install
 
+Linux and macOS (amd64/arm64), like helm's installer:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rogersacchelli/yangctl/main/scripts/install.sh | bash
+```
+
+It downloads the latest release for your OS and CPU, checks it against the
+release's `checksums.txt` and installs `yangctl` in `/usr/local/bin` (with
+sudo only if needed). Options, after `bash -s --`:
+
+```sh
+… | bash -s -- --version v0.0.3              # a given release
+… | bash -s -- --install-dir ~/.local/bin    # no sudo
+… | bash -s -- --help
+```
+
+While the repository is private, the script and the releases need GitHub
+access: log in with `gh auth login` (the script uses gh when it is logged in),
+or set `GITHUB_TOKEN` to a token with read access to the repository.
+
+```sh
+gh api 'repos/rogersacchelli/yangctl/contents/scripts/install.sh' -H 'Accept: application/vnd.github.raw' | bash
+```
+
+Windows: download the `.zip` from the
+[releases](https://github.com/rogersacchelli/yangctl/releases).
+
+From source:
+
 ```sh
 go install github.com/rogersacchelli/yangctl@latest
 # or from a checkout:
@@ -190,4 +219,5 @@ internal/yanglib     yang-library / modules-state / hello parsing
 internal/store       module store, manifest, cache paths
 internal/schema      goyang → schema index (gob)
 internal/schemasync  the sync pipeline
+scripts/             install.sh (installer), third-party-notices.sh (release)
 ```
