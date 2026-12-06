@@ -113,10 +113,14 @@ func (e *Elem) Lookup(rel string) []string {
 	return out
 }
 
-// value is a leaf's text; a list entry stands for its key values (so a
-// column naming a list, such as a LAG's port, shows 1/1/c1/1,1/3/c1/1);
-// a container has no single value.
+// value is a leaf's text; a leaf of type empty and a presence container
+// stand for "yes" (they carry no text, but being there is the value); a list
+// entry stands for its key values (so a column naming a list, such as a
+// LAG's port, shows 1/1/c1/1,1/3/c1/1); other containers have no single value.
 func (e *Elem) value() string {
+	if e.Node != nil && (e.Node.BaseType == "empty" && e.Text == "" || e.Node.Kind == schema.Container && e.Node.Presence) {
+		return "yes"
+	}
 	if len(e.Children) == 0 {
 		return e.Text
 	}
