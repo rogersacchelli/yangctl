@@ -13,14 +13,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
-	"golang.org/x/term"
 	"nemith.io/netconf"
 	ncssh "nemith.io/netconf/transport/ssh"
 
-	"yangctl/internal/config"
+	"github.com/rogersacchelli/yangctl/internal/config"
 )
 
 // Well-known capability / namespace URIs.
@@ -37,6 +37,9 @@ type Client struct {
 	tr   *ncssh.Transport
 	// ShowRPC, when set, receives every request and reply.
 	ShowRPC io.Writer
+	// Timeout bounds each RPC, from sending it to reading the whole reply.
+	// On expiry the session is closed (a stalled reply cannot be resumed).
+	Timeout time.Duration
 }
 
 // Dial opens an SSH connection and a NETCONF session to the profile's target.
@@ -65,7 +68,7 @@ func Dial(ctx context.Context, p *config.Profile) (*Client, error) {
 		_ = tr.Close()
 		return nil, fmt.Errorf("netconf hello with %s: %w", p.Addr(), err)
 	}
-	return &Client{sess: sess, tr: tr}, nil
+	return &Client{sess: sess, tr: tr, Timeout: p.Timeout}, nil
 }
 
 // Close ends the session.
@@ -94,6 +97,47 @@ func (c *Client) HasCapability(uri string) bool {
 // Call sends op (the XML inside <rpc>) and returns the inner XML of
 // <rpc-reply>. rpc-errors of severity error are returned as an error.
 func (c *Client) Call(ctx context.Context, op string) ([]byte, error) {
+	if c.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.Timeout)
+		defer cancel()
+		// Do honours ctx only until the reply starts; reading a reply that
+		// stalls midway blocks on the transport, so close it on expiry.
+		done := make(chan struct{})
+		defer close(done)
+		go func() {
+			select {
+			case <-ctx.Done():
+				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					_ = c.tr.Close()
+				}
+			case <-done:
+			}
+		}()
+	}
+	raw, err := c.call(ctx, op)
+	// Checked even without an error: a reply cut short by closing the
+	// transport can read as a clean EOF.
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, fmt.Errorf("no reply within %s (raise --timeout for large replies)", c.Timeout)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var reply struct {
+		netconf.RPCReply
+		Inner []byte `xml:",innerxml"`
+	}
+	if err := xml.Unmarshal(raw, &reply); err != nil {
+		return nil, fmt.Errorf("parsing rpc-reply: %w", err)
+	}
+	if errs := reply.RPCErrors.Filter(netconf.SevError); len(errs) > 0 {
+		return nil, newRPCErrors(errs)
+	}
+	return reply.Inner, nil
+}
+
+func (c *Client) call(ctx context.Context, op string) ([]byte, error) {
 	rpc := c.sess.Prepare(netconf.NewRPC(op) /* string innerxml is sent verbatim */)
 	if c.ShowRPC != nil {
 		b, _ := xml.MarshalIndent(rpc, "", "  ")
@@ -111,17 +155,7 @@ func (c *Client) Call(ctx context.Context, op string) ([]byte, error) {
 	if c.ShowRPC != nil {
 		fmt.Fprintf(c.ShowRPC, "<-- rpc-reply\n%s\n", raw)
 	}
-	var reply struct {
-		netconf.RPCReply
-		Inner []byte `xml:",innerxml"`
-	}
-	if err := xml.Unmarshal(raw, &reply); err != nil {
-		return nil, fmt.Errorf("parsing rpc-reply: %w", err)
-	}
-	if errs := reply.RPCErrors.Filter(netconf.SevError); len(errs) > 0 {
-		return nil, errs
-	}
-	return reply.Inner, nil
+	return raw, nil
 }
 
 // Get runs <get> with an optional subtree filter and returns the inner XML
@@ -134,6 +168,69 @@ func (c *Client) Get(ctx context.Context, subtree string) ([]byte, error) {
 	inner, err := c.Call(ctx, op)
 	if err != nil {
 		return nil, err
+	}
+	return innerOf(inner, "data")
+}
+
+// Query is a read request.
+type Query struct {
+	Subtree      string // subtree filter content; "" = everything
+	WithDefaults string // "", report-all, trim, explicit, report-all-tagged
+}
+
+const nsWithDefaults = "urn:ietf:params:xml:ns:yang:ietf-netconf-with-defaults"
+
+// GetQ runs <get> and returns the inner XML of <data>.
+func (c *Client) GetQ(ctx context.Context, q Query) ([]byte, error) {
+	var b strings.Builder
+	b.WriteString("<get>")
+	if q.Subtree != "" {
+		b.WriteString(`<filter type="subtree">` + q.Subtree + `</filter>`)
+	}
+	if q.WithDefaults != "" {
+		b.WriteString(`<with-defaults xmlns="` + nsWithDefaults + `">` + q.WithDefaults + `</with-defaults>`)
+	}
+	b.WriteString("</get>")
+	return c.data(ctx, b.String())
+}
+
+// GetConfig runs <get-config> on running and returns the inner XML of <data>.
+func (c *Client) GetConfig(ctx context.Context, q Query) ([]byte, error) {
+	var b strings.Builder
+	b.WriteString("<get-config><source><running/></source>")
+	if q.Subtree != "" {
+		b.WriteString(`<filter type="subtree">` + q.Subtree + `</filter>`)
+	}
+	if q.WithDefaults != "" {
+		b.WriteString(`<with-defaults xmlns="` + nsWithDefaults + `">` + q.WithDefaults + `</with-defaults>`)
+	}
+	b.WriteString("</get-config>")
+	return c.data(ctx, b.String())
+}
+
+// GetData runs NMDA <get-data> (RFC 8526) on ds:<datastore> and returns the
+// inner XML of <data>.
+func (c *Client) GetData(ctx context.Context, datastore string, q Query) ([]byte, error) {
+	var b strings.Builder
+	b.WriteString(`<get-data xmlns="` + NSNMDA + `" xmlns:ds="urn:ietf:params:xml:ns:yang:ietf-datastores">`)
+	b.WriteString(`<datastore>ds:` + datastore + `</datastore>`)
+	if q.Subtree != "" {
+		b.WriteString(`<subtree-filter>` + q.Subtree + `</subtree-filter>`)
+	}
+	if q.WithDefaults != "" {
+		b.WriteString(`<with-defaults>` + q.WithDefaults + `</with-defaults>`)
+	}
+	b.WriteString("</get-data>")
+	return c.data(ctx, b.String())
+}
+
+func (c *Client) data(ctx context.Context, op string) ([]byte, error) {
+	inner, err := c.Call(ctx, op)
+	if err != nil {
+		return nil, err
+	}
+	if len(bytes.TrimSpace(inner)) == 0 || bytes.Contains(inner, []byte("<ok")) && !bytes.Contains(inner, []byte("<data")) {
+		return nil, nil
 	}
 	return innerOf(inner, "data")
 }
@@ -220,17 +317,7 @@ func authMethods(p *config.Profile) ([]ssh.AuthMethod, error) {
 		}
 		methods = append(methods, ssh.PublicKeys(signer))
 	}
-	pw := p.Password
-	if pw == "" && p.KeyFile == "" && term.IsTerminal(int(os.Stdin.Fd())) {
-		fmt.Fprintf(os.Stderr, "%s@%s's password: ", p.Username, p.Host)
-		b, err := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Fprintln(os.Stderr)
-		if err != nil {
-			return nil, err
-		}
-		pw = string(b)
-	}
-	if pw != "" {
+	if pw := p.Password; pw != "" {
 		methods = append(methods,
 			ssh.Password(pw),
 			// ConfD and others often only offer keyboard-interactive.
@@ -243,7 +330,7 @@ func authMethods(p *config.Profile) ([]ssh.AuthMethod, error) {
 			}))
 	}
 	if len(methods) == 0 {
-		return nil, errors.New("no credentials: set a password (credentials file or YANGCTL_PASSWORD) or key-file")
+		return nil, errors.New("no credentials: need a password or key file")
 	}
 	return methods, nil
 }

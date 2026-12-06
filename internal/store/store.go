@@ -11,10 +11,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
-	"yangctl/internal/yanglib"
+	"github.com/rogersacchelli/yangctl/internal/yanglib"
 )
 
 // Store is rooted at <yangctl home>/cache.
@@ -77,12 +78,25 @@ func (s *Store) WriteModule(key, content string) error {
 	return writeAtomic(p, []byte(content))
 }
 
-// ProfileDir returns (and creates) the per-profile directory.
-func (s *Store) ProfileDir(profile string) (string, error) {
-	if !yanglib.ValidName(profile) {
-		return "", fmt.Errorf("invalid profile name %q", profile)
+var reDeviceDir = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@\-]*$`)
+
+// DeviceDirName maps a device name (profile, host, host:port, IPv6) to a
+// safe directory name: ':' becomes '_'; anything else unusual is refused.
+func DeviceDirName(device string) (string, error) {
+	n := strings.NewReplacer(":", "_", "[", "", "]", "").Replace(device)
+	if !reDeviceDir.MatchString(n) || strings.Contains(n, "..") || len(n) > 255 {
+		return "", fmt.Errorf("device name %q cannot be used as a cache directory", device)
 	}
-	d := filepath.Join(s.Root, "profiles", profile)
+	return n, nil
+}
+
+// ProfileDir returns (and creates) the per-device directory.
+func (s *Store) ProfileDir(profile string) (string, error) {
+	name, err := DeviceDirName(profile)
+	if err != nil {
+		return "", err
+	}
+	d := filepath.Join(s.Root, "profiles", name)
 	return d, os.MkdirAll(d, 0o700)
 }
 

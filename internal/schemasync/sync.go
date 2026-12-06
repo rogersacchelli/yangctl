@@ -17,9 +17,9 @@ import (
 
 	"github.com/openconfig/goyang/pkg/yang"
 
-	"yangctl/internal/schema"
-	"yangctl/internal/store"
-	"yangctl/internal/yanglib"
+	"github.com/rogersacchelli/yangctl/internal/schema"
+	"github.com/rogersacchelli/yangctl/internal/store"
+	"github.com/rogersacchelli/yangctl/internal/yanglib"
 )
 
 // Fetcher downloads one module or submodule's YANG text.
@@ -69,7 +69,7 @@ func Run(ctx context.Context, st *store.Store, lib *yanglib.Library, opt Options
 		return nil, fmt.Errorf("device does not support get-schema (ietf-netconf-monitoring); use --models <dir>")
 	}
 	if opt.Workers <= 0 {
-		opt.Workers = 4
+		opt.Workers = 1
 	}
 	res := &Result{Source: lib.Source}
 

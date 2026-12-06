@@ -9,10 +9,10 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"yangctl/internal/config"
-	"yangctl/internal/nc"
-	"yangctl/internal/schemasync"
-	"yangctl/internal/yanglib"
+	"github.com/rogersacchelli/yangctl/internal/config"
+	"github.com/rogersacchelli/yangctl/internal/nc"
+	"github.com/rogersacchelli/yangctl/internal/schemasync"
+	"github.com/rogersacchelli/yangctl/internal/yanglib"
 )
 
 var schemaCmd = &cobra.Command{
@@ -49,7 +49,7 @@ func init() {
 	f := schemaSyncCmd.Flags()
 	f.BoolVar(&syncOpts.force, "force", false, "re-download all modules and rebuild the index")
 	f.String(config.KeyModels, "", "directory of .yang files for devices without get-schema")
-	f.IntVar(&syncOpts.workers, "workers", 4, "concurrent get-schema requests")
+	f.IntVar(&syncOpts.workers, "workers", 1, "concurrent get-schema requests (the Nokia FX NT drops the session above 1)")
 	f.BoolVarP(&syncOpts.verbose, "verbose", "v", false, "list every warning")
 	schemaCmd.AddCommand(schemaSyncCmd)
 	rootCmd.AddCommand(schemaCmd)
@@ -97,7 +97,7 @@ func runSchemaSync(cmd *cobra.Command, _ []string) error {
 	}
 
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "profile %s (%s): %d modules from %s", p.Name, p.Addr(), res.Modules, res.Source)
+	fmt.Fprintf(out, "device %s (%s): %d modules from %s", p.Name, p.Addr(), res.Modules, res.Source)
 	if lib.ContentID != "" {
 		fmt.Fprintf(out, ", content-id %s", lib.ContentID)
 	}

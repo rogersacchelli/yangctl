@@ -8,9 +8,9 @@ import (
 	"sync"
 	"testing"
 
-	"yangctl/internal/schema"
-	"yangctl/internal/store"
-	"yangctl/internal/yanglib"
+	"github.com/rogersacchelli/yangctl/internal/schema"
+	"github.com/rogersacchelli/yangctl/internal/store"
+	"github.com/rogersacchelli/yangctl/internal/yanglib"
 )
 
 type fakeDevice struct {

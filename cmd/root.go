@@ -3,6 +3,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -10,9 +11,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"yangctl/internal/config"
-	"yangctl/internal/nc"
-	"yangctl/internal/store"
+	"github.com/rogersacchelli/yangctl/internal/config"
+	"github.com/rogersacchelli/yangctl/internal/nc"
+	"github.com/rogersacchelli/yangctl/internal/store"
 )
 
 // Set by GoReleaser via -ldflags.
@@ -21,25 +22,40 @@ var (
 	commit  = "none"
 )
 
-var showRPC bool
+var (
+	showRPC bool
+	// device is the command's first positional argument:
+	// yangctl <command> <device> ... (see wireDevices).
+	device string
+	// profile is device resolved before a device command runs.
+	profile *config.Profile
+)
 
 var rootCmd = &cobra.Command{
-	Use:           "yangctl",
-	Short:         "Read-only, schema-driven NETCONF explorer",
-	Version:       version + " (" + commit + ")",
+	Use:   "yangctl <command> <device> [args]",
+	Short: "Read-only, schema-driven NETCONF explorer",
+	Long: `yangctl reads a NETCONF device's schema and data.
+
+<device> follows the command. It is a profile from ~/.yangctl/config or an
+entry in ~/.yangctl/credentials (add one with yangctl configure <device>);
+otherwise it is the endpoint itself (host or host:port) and --username and
+--password (or --key-file) are required.`,
+	Example: `  yangctl configure fx
+  yangctl schema sync fx
+  yangctl get fx /hardware-state/component
+  yangctl schema sync 10.18.76.145:832 --username admin --password '…'`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
-	PersistentPreRun: func(*cobra.Command, []string) {
-		config.LoadDotEnv()
-	},
 }
 
 func init() {
+	rootCmd.Version = versionString()
+	rootCmd.PersistentPreRun = func(*cobra.Command, []string) { config.LoadDotEnv() }
+
 	pf := rootCmd.PersistentFlags()
-	pf.StringP(config.KeyProfile, "p", "", "profile from ~/.yangctl/config (env YANGCTL_PROFILE)")
-	pf.String(config.KeyHost, "", "device host, overrides the profile")
-	pf.Int(config.KeyPort, 0, "NETCONF SSH port (default 830)")
-	pf.StringP(config.KeyUsername, "u", "", "SSH username")
+	pf.Int(config.KeyPort, 0, "NETCONF SSH port (default 830, or the device's profile)")
+	pf.StringP(config.KeyUsername, "u", "", "SSH username (env YANGCTL_USERNAME)")
+	pf.String(config.KeyPassword, "", "SSH password (env YANGCTL_PASSWORD; visible in shell history and ps)")
 	pf.String(config.KeyKeyFile, "", "SSH private key file")
 	pf.Duration(config.KeyTimeout, 0, "connect and RPC timeout (default 30s)")
 	pf.BoolVar(&showRPC, "show-rpc", false, "print NETCONF requests and replies to stderr")
@@ -49,6 +65,8 @@ func init() {
 func Execute() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+
+	wireDevices(rootCmd)
 	err := rootCmd.ExecuteContext(ctx)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
@@ -56,11 +74,11 @@ func Execute() error {
 	return err
 }
 
-// connect resolves the profile and opens a NETCONF session.
+// connect resolves the device and opens a NETCONF session.
 func connect(cmd *cobra.Command) (*config.Profile, *nc.Client, error) {
-	p, err := config.Resolve(cmd.Flags())
-	if err != nil {
-		return nil, nil, err
+	p := profile
+	if p == nil {
+		return nil, nil, errors.New("missing device: yangctl <command> <device>")
 	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), p.Timeout)
 	defer cancel()
