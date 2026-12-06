@@ -1,0 +1,6 @@
+/bin/
+/dist/
+.env
+# Vendor YANG modules are never committed (some are under NDA).
+*.yang
+!testdata/public/**/*.yang

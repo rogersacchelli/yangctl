@@ -1,0 +1,52 @@
+# yangctl — project context
+
+Personal, for-fun project. A read-only, schema-driven NETCONF explorer written in Go.
+Full spec: "NETCONF/YANG CLI — Project Description & Requirements" (Claude Doc).
+
+## 0.0.1 decisions
+- Language: Go, single static binary (`CGO_ENABLED=0`). Pure-Go deps only (no libyang/cgo).
+- Name: `yangctl`.
+- Read only: `get`, `get-config`, `schema sync|list|tree|find`, `configure`. No writes, no notifications.
+- Target: one NETCONF-over-SSH endpoint per profile (port 830), direct to the device.
+  - Real target: Nokia FX NT (Lightspan, ConfD-based). Dev target: netopeer2 + sysrepo container.
+  - LT boards (where ONTs/xPON live) and Altiplano controller come later.
+- Schema-driven: learn the schema from the device, standard or vendor. No dependency on standard models.
+  - Module list from `ietf-yang-library` (NOT the hello: YANG 1.1 modules appear only there).
+  - Download with `<get-schema>` (RFC 6022, ietf-netconf-monitoring).
+  - Apply deviations and augmentations; drop `deviate not-supported` nodes from tree, filters, completion.
+  - Features ignored in 0.0.1.
+- Cache: shared module store keyed by `name@revision` (`name@<sha256>` if no revision);
+  per-profile manifest (from yang-library) + prebuilt tree index (gob), rebuilt only when manifest changes.
+  `schema sync --force` re-downloads. Fallback `--models <dir>` for devices without get-schema.
+- Datastores: `get` uses `<get-data>` on `ds:operational` if `ietf-netconf-nmda` is in the library, else `<get>`.
+  `get-config` uses `running`. Should-have: if the NMDA tree lacks state and a legacy `-state` tree
+  exists (e.g. `/hardware-state`), query both and merge.
+- Paths: prefix-free schema paths with keys, e.g. `/hardware/component[name=Board-LT2]`; yangctl adds namespaces.
+- Output: tree default, table for lists, `-o json|xml`, `--show-rpc`, `--with-defaults report-all`.
+- Completion: Cobra `ValidArgsFunction` over the cached index (offline). List keys from last-seen values.
+- Config: profiles in `~/.yangctl/config`, secrets in `~/.yangctl/credentials` (0600);
+  precedence flags > env (`YANGCTL_*`) > `.env` > files. Viper.
+- Vendor modules are never committed or `//go:embed`ed (some Nokia modules are NDA).
+  Only public IETF/BBF modules may be bundled.
+
+## Proposed stack
+Cobra + Viper, `openconfig/goyang` (YANG parsing), `scrapligo` or `nemith/netconf` (NETCONF),
+`lipgloss`/`tablewriter` (output), GoReleaser.
+
+## Findings on the Nokia FX NT
+- Hello: base 1.0/1.1, `:xpath`, `:validate`, `:writable-running` (no `:candidate`),
+  with-defaults basic-mode=explicit, yang-library 1.1 (content-id present), tail-f/ConfD.
+- `ietf-interfaces` revision 2014-05-08 (state under `/interfaces-state`).
+- `ietf-hardware`: `<get>` and `<get-data ds:operational>` on `/hardware` return only config leaves
+  (name, class, parent, parent-rel-pos). Board classes are Nokia identities, e.g. `nokia-hwi:lt`,
+  `nokia-hwi:nt` (ns http://www.nokia.com/Fixed-Networks/BBA/yang/nokia-hardware-identities).
+- Inventory: Board-Nta, Board-Ntb, Board-LT2 (only LT), ACU, fan pack, 2 PSUs; Slot-Lt-1/3/4 empty.
+- Deviation `nokia-ietf-hardware-common-dev@2026-02-14` marks under `/hw:hardware-state/component`:
+  physical-index, firmware-rev, software-rev, uuid, state/usage-state, state/alarm-state as not-supported.
+  It does not remove serial-num/model-name/oper-state. Next step: `<get>` on `/hardware-state`.
+- `ont.yang` (namespace .../management-solutions/ont) is an Altiplano intent type, controller-only.
+
+## Status
+- Scaffolded; `schema sync` implemented and tested against netopeer2 (see README for layout).
+- NETCONF lib is `nemith.io/netconf` (module path moved from github.com/nemith/netconf).
+- Next: `schema list|tree|find` over the index, then `get` / `get-config`.
