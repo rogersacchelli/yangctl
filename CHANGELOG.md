@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.0.3 — 2026-12-06
 
 - Release archives include `THIRD_PARTY_NOTICES.md`: the licenses (and NOTICE
   files) of Go and every module compiled into yangctl, as their licenses require.
