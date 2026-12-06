@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.0 — 2026-12-06
 
 - `yangctl shell <device>`: an interactive session that keeps one NETCONF
   session open across commands (`get`, `get-config`, `tree`, `find`,
