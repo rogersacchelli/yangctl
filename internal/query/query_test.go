@@ -1,0 +1,126 @@
+package query
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"yangctl/internal/schema"
+)
+
+const hwMod = `module hw {
+  namespace "urn:hw"; prefix hw;
+  container hardware-state {
+    config false;
+    list component {
+      key name;
+      leaf name { type string; }
+      leaf class { type string; }
+      leaf parent { type string; }
+      leaf is-fru { type boolean; }
+      leaf parent-rel-pos { type int32; }
+      container state { leaf oper-state { type string; } }
+    }
+  }
+}`
+
+const extMod = `module ext {
+  namespace "urn:ext"; prefix ext;
+  import hw { prefix hw; }
+  augment /hw:hardware-state/hw:component { leaf mac { type string; } }
+}`
+
+func index(t *testing.T) *schema.Index {
+	t.Helper()
+	ix := schema.Build([]schema.Source{
+		{Key: "hw@1", Name: "hw", Implemented: true, Content: hwMod},
+		{Key: "ext@1", Name: "ext", Implemented: true, Content: extMod},
+	}, "fp")
+	if len(ix.Warnings) > 0 {
+		t.Fatal(ix.Warnings)
+	}
+	return ix
+}
+
+const reply = `<hardware-state xmlns="urn:hw">
+  <component><name>Board-LT2</name><class xmlns:nokia-hwi="urn:n">nokia-hwi:lt</class><parent>Slot-Lt-2</parent>
+    <is-fru>true</is-fru><parent-rel-pos>1</parent-rel-pos>
+    <state><oper-state>enabled</oper-state></state><mac xmlns="urn:ext">00:19</mac></component>
+  <component><name>Board-Fan.TEMP1</name><class>ianahw:sensor</class><parent>Board-Fan</parent>
+    <state><oper-state>disabled</oper-state></state></component>
+</hardware-state>`
+
+func TestFilter(t *testing.T) {
+	ix := index(t)
+	chain, segs, err := ix.ResolvePath("/hardware-state/component[name=a<b]/mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Filter(chain, segs)
+	want := `<hardware-state xmlns="urn:hw"><component><name>a&lt;b</name><mac xmlns="urn:ext"/></component></hardware-state>`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+func parse(t *testing.T) ([]*Elem, []*Elem, []*Elem, *schema.Node) {
+	ix := index(t)
+	chain, _ := ix.Resolve("/hardware-state/component")
+	elems, err := Parse([]byte(reply), ix.Roots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, parents := Entries(elems, chain)
+	return elems, entries, parents, chain[1]
+}
+
+func TestTableAndWhere(t *testing.T) {
+	elems, entries, parents, list := parse(t)
+	if len(entries) != 2 || entries[0].Node == nil || entries[0].Child("mac").Node.Module != "ext" {
+		t.Fatalf("entries/annotation: %+v", entries)
+	}
+	var conds []Cond
+	for _, w := range []string{"parent=Slot-*", "state/oper-state!=disabled", "class=lt"} {
+		c, err := ParseWhere(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conds = append(conds, c)
+	}
+	elems, entries = Apply(elems, entries, parents, conds)
+	if len(entries) != 1 || len(elems[0].Children) != 1 {
+		t.Fatalf("where kept %d", len(entries))
+	}
+	var b bytes.Buffer
+	if err := WriteTable(&b, entries, DefaultColumns(list, entries)); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "NAME") || !strings.Contains(lines[1], "nokia-hwi:lt") {
+		t.Errorf("table:\n%s", b.String())
+	}
+	b.Reset()
+	_ = WriteTable(&b, entries, []string{"name", "state/oper-state", "nope"})
+	if !strings.Contains(b.String(), "Board-LT2  enabled           -") {
+		t.Errorf("columns:\n%s", b.String())
+	}
+}
+
+func TestJSONAndTree(t *testing.T) {
+	elems, _, _, _ := parse(t)
+	var b bytes.Buffer
+	if err := WriteJSON(&b, elems); err != nil {
+		t.Fatal(err)
+	}
+	s := b.String()
+	for _, want := range []string{`"hw:hardware-state": {`, `"component": [`, `"is-fru": true`, `"parent-rel-pos": 1`, `"ext:mac": "00:19"`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("json missing %s:\n%s", want, s)
+		}
+	}
+	b.Reset()
+	WriteTree(&b, elems)
+	if !strings.Contains(b.String(), "  component[name=Board-LT2]\n") {
+		t.Errorf("tree:\n%s", b.String())
+	}
+}

@@ -16,7 +16,6 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
-	"golang.org/x/term"
 	"nemith.io/netconf"
 	ncssh "nemith.io/netconf/transport/ssh"
 
@@ -138,6 +137,69 @@ func (c *Client) Get(ctx context.Context, subtree string) ([]byte, error) {
 	return innerOf(inner, "data")
 }
 
+// Query is a read request.
+type Query struct {
+	Subtree      string // subtree filter content; "" = everything
+	WithDefaults string // "", report-all, trim, explicit, report-all-tagged
+}
+
+const nsWithDefaults = "urn:ietf:params:xml:ns:yang:ietf-netconf-with-defaults"
+
+// GetQ runs <get> and returns the inner XML of <data>.
+func (c *Client) GetQ(ctx context.Context, q Query) ([]byte, error) {
+	var b strings.Builder
+	b.WriteString("<get>")
+	if q.Subtree != "" {
+		b.WriteString(`<filter type="subtree">` + q.Subtree + `</filter>`)
+	}
+	if q.WithDefaults != "" {
+		b.WriteString(`<with-defaults xmlns="` + nsWithDefaults + `">` + q.WithDefaults + `</with-defaults>`)
+	}
+	b.WriteString("</get>")
+	return c.data(ctx, b.String())
+}
+
+// GetConfig runs <get-config> on running and returns the inner XML of <data>.
+func (c *Client) GetConfig(ctx context.Context, q Query) ([]byte, error) {
+	var b strings.Builder
+	b.WriteString("<get-config><source><running/></source>")
+	if q.Subtree != "" {
+		b.WriteString(`<filter type="subtree">` + q.Subtree + `</filter>`)
+	}
+	if q.WithDefaults != "" {
+		b.WriteString(`<with-defaults xmlns="` + nsWithDefaults + `">` + q.WithDefaults + `</with-defaults>`)
+	}
+	b.WriteString("</get-config>")
+	return c.data(ctx, b.String())
+}
+
+// GetData runs NMDA <get-data> (RFC 8526) on ds:<datastore> and returns the
+// inner XML of <data>.
+func (c *Client) GetData(ctx context.Context, datastore string, q Query) ([]byte, error) {
+	var b strings.Builder
+	b.WriteString(`<get-data xmlns="` + NSNMDA + `" xmlns:ds="urn:ietf:params:xml:ns:yang:ietf-datastores">`)
+	b.WriteString(`<datastore>ds:` + datastore + `</datastore>`)
+	if q.Subtree != "" {
+		b.WriteString(`<subtree-filter>` + q.Subtree + `</subtree-filter>`)
+	}
+	if q.WithDefaults != "" {
+		b.WriteString(`<with-defaults>` + q.WithDefaults + `</with-defaults>`)
+	}
+	b.WriteString("</get-data>")
+	return c.data(ctx, b.String())
+}
+
+func (c *Client) data(ctx context.Context, op string) ([]byte, error) {
+	inner, err := c.Call(ctx, op)
+	if err != nil {
+		return nil, err
+	}
+	if len(bytes.TrimSpace(inner)) == 0 || bytes.Contains(inner, []byte("<ok")) && !bytes.Contains(inner, []byte("<data")) {
+		return nil, nil
+	}
+	return innerOf(inner, "data")
+}
+
 // GetSchema runs <get-schema> (RFC 6022) and returns the YANG text.
 func (c *Client) GetSchema(ctx context.Context, identifier, version string) (string, error) {
 	var b strings.Builder
@@ -220,17 +282,7 @@ func authMethods(p *config.Profile) ([]ssh.AuthMethod, error) {
 		}
 		methods = append(methods, ssh.PublicKeys(signer))
 	}
-	pw := p.Password
-	if pw == "" && p.KeyFile == "" && term.IsTerminal(int(os.Stdin.Fd())) {
-		fmt.Fprintf(os.Stderr, "%s@%s's password: ", p.Username, p.Host)
-		b, err := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Fprintln(os.Stderr)
-		if err != nil {
-			return nil, err
-		}
-		pw = string(b)
-	}
-	if pw != "" {
+	if pw := p.Password; pw != "" {
 		methods = append(methods,
 			ssh.Password(pw),
 			// ConfD and others often only offer keyboard-interactive.
@@ -243,7 +295,7 @@ func authMethods(p *config.Profile) ([]ssh.AuthMethod, error) {
 			}))
 	}
 	if len(methods) == 0 {
-		return nil, errors.New("no credentials: set a password (credentials file or YANGCTL_PASSWORD) or key-file")
+		return nil, errors.New("no credentials: need a password or key file")
 	}
 	return methods, nil
 }

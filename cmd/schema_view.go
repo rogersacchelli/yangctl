@@ -11,7 +11,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"yangctl/internal/config"
 	"yangctl/internal/schema"
 )
 
@@ -57,9 +56,9 @@ augmentations and deviations applied:
 Paths are prefix-free, e.g. /hardware/component. Key predicates are
 accepted and ignored: /hardware/component[name=Board-LT2]/state.
 Use module:name to pick between same-named nodes from different modules.`,
-	Example: `  yangctl schema tree                       # everything
-  yangctl schema tree -d 1                  # top-level nodes only
-  yangctl schema tree /hardware-state/component --state`,
+	Example: `  yangctl fx schema tree                       # everything
+  yangctl fx schema tree -d 1                  # top-level nodes only
+  yangctl fx schema tree /hardware-state/component --state`,
 	Args:              cobra.MaximumNArgs(1),
 	ValidArgsFunction: completeSchemaPath,
 	RunE:              runSchemaTree,
@@ -74,9 +73,9 @@ as [key] hints.
 The pattern is matched case-insensitively against node names: as a substring,
 or as a glob if it contains * ? or [. A pattern containing / is matched
 against the whole path instead (e.g. 'hardware*/serial-num').`,
-	Example: `  yangctl schema find serial
-  yangctl schema find 'oper-stat*' --state
-  yangctl schema find '/interfaces-state/*/oper-status'`,
+	Example: `  yangctl fx schema find serial
+  yangctl fx schema find 'oper-stat*' --state
+  yangctl fx schema find '/interfaces-state/*/oper-status'`,
 	Args: cobra.ExactArgs(1),
 	RunE: runSchemaFind,
 }
@@ -108,12 +107,9 @@ func checkOutput() error {
 	return nil
 }
 
-// loadIndex opens the selected profile's index without touching the device.
+// loadIndex opens the device's cached index without connecting to it.
 func loadIndex(cmd *cobra.Command) (string, *schema.Index, error) {
-	name, err := config.ProfileName(cmd.Flags())
-	if err != nil {
-		return "", nil, err
-	}
+	name := device
 	st, err := openStore()
 	if err != nil {
 		return "", nil, err
@@ -123,7 +119,7 @@ func loadIndex(cmd *cobra.Command) (string, *schema.Index, error) {
 		return "", nil, err
 	}
 	if ix == nil {
-		return "", nil, fmt.Errorf("no schema index for profile %q: run `yangctl -p %s schema sync`", name, name)
+		return "", nil, fmt.Errorf("no schema index for device %q: run `yangctl %s schema sync`", name, name)
 	}
 	return name, ix, nil
 }
@@ -140,10 +136,7 @@ func runSchemaList(cmd *cobra.Command, args []string) error {
 	if err := checkOutput(); err != nil {
 		return err
 	}
-	name, err := config.ProfileName(cmd.Flags())
-	if err != nil {
-		return err
-	}
+	name := device
 	st, err := openStore()
 	if err != nil {
 		return err
@@ -153,7 +146,7 @@ func runSchemaList(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if man == nil || man.Library == nil {
-		return fmt.Errorf("profile %q was never synced: run `yangctl -p %s schema sync`", name, name)
+		return fmt.Errorf("device %q was never synced: run `yangctl %s schema sync`", name, name)
 	}
 
 	filter := ""
@@ -219,7 +212,7 @@ func runSchemaList(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	lib := man.Library
-	fmt.Fprintf(out, "\n%d of %d modules · profile %s · from %s", len(rows), len(lib.Modules), name, lib.Source)
+	fmt.Fprintf(out, "\n%d of %d modules · device %s · from %s", len(rows), len(lib.Modules), name, lib.Source)
 	if lib.ContentID != "" {
 		fmt.Fprintf(out, " (content-id %s)", lib.ContentID)
 	}

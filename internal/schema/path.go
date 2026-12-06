@@ -89,9 +89,17 @@ func parsePredicate(s string) (KeyValue, string, error) {
 // Resolve finds the node a path points to, returning the chain from the
 // root to it. An empty path returns an empty chain.
 func (ix *Index) Resolve(p string) ([]*Node, error) {
+	chain, _, err := ix.ResolvePath(p)
+	return chain, err
+}
+
+// ResolvePath is Resolve that also returns the parsed segments (with their
+// predicate values), aligned with the chain. Predicates may name a list key
+// or any leaf directly in the list (a content match).
+func (ix *Index) ResolvePath(p string) ([]*Node, []Segment, error) {
 	segs, err := ParsePath(p)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var chain []*Node
 	children := ix.Roots
@@ -108,28 +116,28 @@ func (ix *Index) Resolve(p string) ([]*Node, error) {
 		}
 		switch len(hits) {
 		case 0:
-			return nil, fmt.Errorf("no node %q under %s%s", seg.Name, where, suggest(seg.Name, children))
+			return nil, nil, fmt.Errorf("no node %q under %s%s", seg.Name, where, suggest(seg.Name, children))
 		case 1:
 		default:
 			var opts []string
 			for _, h := range hits {
 				opts = append(opts, h.Module+":"+h.Name)
 			}
-			return nil, fmt.Errorf("%q under %s is ambiguous, use one of: %s", seg.Name, where, strings.Join(opts, ", "))
+			return nil, nil, fmt.Errorf("%q under %s is ambiguous, use one of: %s", seg.Name, where, strings.Join(opts, ", "))
 		}
 		n := hits[0]
 		for _, kv := range seg.Keys {
 			if n.Kind != List {
-				return nil, fmt.Errorf("%s is a %s, not a list: key predicates are not allowed", n.Name, n.Kind)
+				return nil, nil, fmt.Errorf("%s is a %s, not a list: key predicates are not allowed", n.Name, n.Kind)
 			}
-			if !contains(n.Keys, kv.Name) {
-				return nil, fmt.Errorf("%s has keys [%s], not %q", n.Name, strings.Join(n.Keys, " "), kv.Name)
+			if !contains(n.Keys, kv.Name) && !hasLeaf(n, kv.Name) {
+				return nil, nil, fmt.Errorf("%s has keys [%s] and no leaf %q to match on", n.Name, strings.Join(n.Keys, " "), kv.Name)
 			}
 		}
 		chain = append(chain, n)
 		children = n.Children
 	}
-	return chain, nil
+	return chain, segs, nil
 }
 
 // suggest names children that look like name: substring either way, or
@@ -203,6 +211,25 @@ func (ix *Index) Walk(fn func(chain []*Node) bool) {
 		}
 	}
 	rec(nil, ix.Roots)
+}
+
+// HasRoot reports whether a top-level node has this name.
+func (ix *Index) HasRoot(name string) bool {
+	for _, r := range ix.Roots {
+		if r.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func hasLeaf(n *Node, name string) bool {
+	for _, c := range n.Children {
+		if c.Name == name && c.Kind == Leaf {
+			return true
+		}
+	}
+	return false
 }
 
 func contains(ss []string, s string) bool {

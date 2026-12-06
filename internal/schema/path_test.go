@@ -54,7 +54,7 @@ func TestResolve(t *testing.T) {
 	}
 	for in, want := range map[string]string{
 		"/hardwre":                           `did you mean hardware?`,
-		"/hardware/component[x=1]":           `has keys [name], not "x"`,
+		"/hardware/component[x=1]":           `has keys [name] and no leaf "x"`,
 		"/hardware[name=1]":                  `not a list`,
 		"/hardware/component/nope":           `no node "nope" under /hardware/component`,
 		"/hardware/component/hw:temperature": `no node "temperature"`,

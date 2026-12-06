@@ -97,7 +97,7 @@ func runSchemaSync(cmd *cobra.Command, _ []string) error {
 	}
 
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "profile %s (%s): %d modules from %s", p.Name, p.Addr(), res.Modules, res.Source)
+	fmt.Fprintf(out, "device %s (%s): %d modules from %s", p.Name, p.Addr(), res.Modules, res.Source)
 	if lib.ContentID != "" {
 		fmt.Fprintf(out, ", content-id %s", lib.ContentID)
 	}

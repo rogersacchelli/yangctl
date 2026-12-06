@@ -1,4 +1,9 @@
-// Package config resolves a connection profile.
+// Package config resolves the device named on the command line
+// (yangctl <device> <command>) into a connection profile.
+//
+// <device> is looked up as a profile in ~/.yangctl/config and as an entry in
+// ~/.yangctl/credentials. If it is in neither, it is taken as the endpoint
+// itself (host or host:port) and credentials must be given as flags or env.
 //
 // Precedence, highest first: command-line flags > environment (YANGCTL_*) >
 // .env in the working directory > ~/.yangctl/config and ~/.yangctl/credentials.
@@ -7,19 +12,23 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
+	"go.yaml.in/yaml/v3"
 )
 
 // Profile is a fully resolved connection target.
 type Profile struct {
-	Name     string
+	Name     string // the <device> argument; also names the schema cache
 	Host     string
 	Port     int
 	Username string
@@ -30,12 +39,10 @@ type Profile struct {
 }
 
 // Addr returns host:port.
-func (p *Profile) Addr() string { return fmt.Sprintf("%s:%d", p.Host, p.Port) }
+func (p *Profile) Addr() string { return net.JoinHostPort(p.Host, strconv.Itoa(p.Port)) }
 
-// Keys that may come from a profile, env or flags.
+// Keys that may come from a profile, env (YANGCTL_<KEY>) or flags (--<key>).
 const (
-	KeyProfile  = "profile"
-	KeyHost     = "host"
 	KeyPort     = "port"
 	KeyUsername = "username"
 	KeyPassword = "password"
@@ -44,8 +51,30 @@ const (
 	KeyTimeout  = "timeout"
 )
 
-var profileKeys = []string{KeyHost, KeyPort, KeyUsername, KeyKeyFile, KeyModels, KeyTimeout}
-var credentialKeys = []string{KeyPassword, KeyKeyFile}
+var layeredKeys = []string{KeyPort, KeyUsername, KeyPassword, KeyKeyFile, KeyModels, KeyTimeout}
+
+// fileProfile is one entry under profiles: in ~/.yangctl/config.
+type fileProfile struct {
+	Host     string `yaml:"host"`
+	Port     int    `yaml:"port"`
+	Username string `yaml:"username"`
+	KeyFile  string `yaml:"key-file"`
+	Models   string `yaml:"models"`
+	Timeout  string `yaml:"timeout"`
+}
+
+// fileCredential is one entry in ~/.yangctl/credentials.
+type fileCredential struct {
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	KeyFile  string `yaml:"key-file"`
+}
+
+type files struct {
+	configPath, credsPath string
+	profiles              map[string]fileProfile
+	creds                 map[string]fileCredential
+}
 
 // Home returns the yangctl home directory (YANGCTL_HOME or ~/.yangctl).
 func Home() (string, error) {
@@ -66,86 +95,120 @@ func LoadDotEnv() {
 	}
 }
 
-// ProfileName returns the selected profile name without needing a complete
-// profile: --profile > YANGCTL_PROFILE > default-profile in the config > "default".
-// Offline commands (schema list/tree/find, completion) use it.
-func ProfileName(fs *pflag.FlagSet) (string, error) {
-	if f := fs.Lookup(KeyProfile); f != nil && f.Changed {
-		return f.Value.String(), nil
-	}
-	if p := os.Getenv("YANGCTL_PROFILE"); p != "" {
-		return p, nil
-	}
+// The files are read with a plain YAML parser, not viper: viper splits keys
+// on ".", which breaks devices named by IP address.
+func readFiles() (*files, error) {
 	home, err := Home()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	cfg, err := readYAML(filepath.Join(home, "config"), false)
-	if err != nil {
-		return "", err
+	f := &files{
+		configPath: filepath.Join(home, "config"),
+		credsPath:  filepath.Join(home, "credentials"),
 	}
-	if p := cfg.GetString("default-profile"); p != "" {
-		return p, nil
+	var cfg struct {
+		Profiles map[string]fileProfile `yaml:"profiles"`
 	}
-	return "default", nil
+	if err := readYAML(f.configPath, false, &cfg); err != nil {
+		return nil, err
+	}
+	f.profiles = cfg.Profiles
+	if err := readYAML(f.credsPath, true, &f.creds); err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
-// Resolve builds the profile from files, env and the given flags.
-// Flags named like the Key* constants are bound when present in fs.
-func Resolve(fs *pflag.FlagSet) (*Profile, error) {
-	home, err := Home()
-	if err != nil {
-		return nil, err
+func readYAML(path string, secret bool, v any) error {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	if secret {
+		if st, err := os.Stat(path); err == nil && st.Mode().Perm()&0o077 != 0 {
+			fmt.Fprintf(os.Stderr, "warning: %s is accessible by others (mode %o); run: chmod 600 %s\n", path, st.Mode().Perm(), path)
+		}
+	}
+	if err := yaml.Unmarshal(b, v); err != nil {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	return nil
+}
 
-	cfg, err := readYAML(filepath.Join(home, "config"), false)
+// Devices lists the device names known from the config and credentials files.
+func Devices() []string {
+	f, err := readFiles()
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for n := range f.profiles {
+		seen[n] = true
+		out = append(out, n)
+	}
+	for n := range f.creds {
+		if !seen[n] {
+			out = append(out, n)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Resolve builds the profile for device from files, env and flags in fs.
+// It fails if the device cannot be reached with the information given:
+// an unknown device needs credentials on the command line (or env).
+func Resolve(device string, fs *pflag.FlagSet) (*Profile, error) {
+	if device == "" {
+		return nil, errors.New("missing device: yangctl <device> <command>")
+	}
+	f, err := readFiles()
 	if err != nil {
 		return nil, err
 	}
-	creds, err := readYAML(filepath.Join(home, "credentials"), true)
-	if err != nil {
-		return nil, err
-	}
+	prof, inConfig := f.profiles[device]
+	cred, inCreds := f.creds[device]
+	known := inConfig || inCreds
 
 	v := viper.New()
 	v.SetEnvPrefix("YANGCTL")
 	v.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
-	v.AutomaticEnv()
-	for _, k := range append([]string{KeyProfile}, append(profileKeys, KeyPassword)...) {
-		if f := fs.Lookup(k); f != nil {
-			if err := v.BindPFlag(k, f); err != nil {
+	for _, k := range layeredKeys {
+		if err := v.BindEnv(k); err != nil {
+			return nil, err
+		}
+		if fl := fs.Lookup(k); fl != nil {
+			if err := v.BindPFlag(k, fl); err != nil {
 				return nil, err
 			}
 		}
 	}
-
-	name := v.GetString(KeyProfile)
-	if name == "" {
-		name = cfg.GetString("default-profile")
-	}
-	if name == "" {
-		name = "default"
-	}
-
-	// File values are the lowest layer: set them as viper defaults so that
-	// env and flags win.
+	// File values are the lowest layer: viper defaults, so env and flags win.
 	v.SetDefault(KeyPort, 830)
 	v.SetDefault(KeyTimeout, "30s")
-	foundProfile := cfg.IsSet("profiles." + name)
-	for _, k := range profileKeys {
-		if p := "profiles." + name + "." + k; cfg.IsSet(p) {
-			v.SetDefault(k, cfg.Get(p))
+	setDefault := func(k, val string) {
+		if val != "" {
+			v.SetDefault(k, val)
 		}
 	}
-	for _, k := range credentialKeys {
-		if p := name + "." + k; creds.IsSet(p) {
-			v.SetDefault(k, creds.Get(p))
-		}
+	if prof.Port != 0 {
+		v.SetDefault(KeyPort, prof.Port)
 	}
+	setDefault(KeyUsername, prof.Username)
+	setDefault(KeyKeyFile, prof.KeyFile)
+	setDefault(KeyModels, prof.Models)
+	setDefault(KeyTimeout, prof.Timeout)
+	setDefault(KeyUsername, cred.Username) // credentials override config
+	setDefault(KeyPassword, cred.Password)
+	setDefault(KeyKeyFile, cred.KeyFile)
 
 	p := &Profile{
-		Name:     name,
-		Host:     v.GetString(KeyHost),
+		Name:     device,
+		Host:     prof.Host,
 		Port:     v.GetInt(KeyPort),
 		Username: v.GetString(KeyUsername),
 		Password: v.GetString(KeyPassword),
@@ -154,38 +217,34 @@ func Resolve(fs *pflag.FlagSet) (*Profile, error) {
 		Timeout:  v.GetDuration(KeyTimeout),
 	}
 	if p.Host == "" {
-		if !foundProfile {
-			return nil, fmt.Errorf("profile %q not found in %s and no --host given", name, filepath.Join(home, "config"))
+		// Not a profile with a host: the device argument is the endpoint.
+		p.Host = device
+		if h, port, err := net.SplitHostPort(device); err == nil {
+			n, err := strconv.Atoi(port)
+			if err != nil || n <= 0 || n > 65535 {
+				return nil, fmt.Errorf("device %q: bad port %q", device, port)
+			}
+			p.Host = h
+			if fl := fs.Lookup(KeyPort); fl == nil || !fl.Changed {
+				p.Port = n
+			}
 		}
-		return nil, fmt.Errorf("profile %q has no host", name)
-	}
-	if p.Username == "" {
-		return nil, fmt.Errorf("profile %q has no username", name)
 	}
 	if p.Timeout <= 0 {
 		p.Timeout = 30 * time.Second
 	}
-	return p, nil
-}
 
-func readYAML(path string, secret bool) (*viper.Viper, error) {
-	v := viper.New()
-	v.SetConfigFile(path)
-	v.SetConfigType("yaml")
-	st, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return v, nil
+	noSecret := p.Password == "" && p.KeyFile == ""
+	switch {
+	case !known && (p.Username == "" || noSecret):
+		return nil, fmt.Errorf("device %q is not in %s or %s: add it there, or pass --username and --password (or --key-file)",
+			device, f.configPath, f.credsPath)
+	case p.Username == "":
+		return nil, fmt.Errorf("no username for device %q: set username in %s, or pass --username", device, f.configPath)
+	case noSecret:
+		return nil, fmt.Errorf("no password for device %q: set password in %s, or pass --password (or --key-file)", device, f.credsPath)
 	}
-	if err != nil {
-		return nil, err
-	}
-	if secret && st.Mode().Perm()&0o077 != 0 {
-		fmt.Fprintf(os.Stderr, "warning: %s is accessible by others (mode %o); run: chmod 600 %s\n", path, st.Mode().Perm(), path)
-	}
-	if err := v.ReadInConfig(); err != nil {
-		return nil, fmt.Errorf("reading %s: %w", path, err)
-	}
-	return v, nil
+	return p, nil
 }
 
 func expandHome(p string) string {

@@ -3,7 +3,7 @@
 A read-only, schema-driven NETCONF explorer. It learns the YANG schema from the
 device (standard or vendor modules) and caches it for offline browsing and completion.
 
-Status: 0.0.1 in progress. `schema sync|list|tree|find` are implemented.
+Status: 0.0.1 in progress. `schema sync|list|tree|find`, `get` and `get-config` are implemented.
 
 ## Build
 
@@ -12,46 +12,58 @@ CGO_ENABLED=0 go build -o bin/yangctl .
 go test ./...
 ```
 
-## Configure
+## Devices and credentials
+
+Every command starts with the device: `yangctl <device> <command> ...`
+
+`<device>` is a profile in `~/.yangctl/config` or an entry in
+`~/.yangctl/credentials`. If it is in neither, it is the endpoint itself
+(`host` or `host:port`) and `--username` plus `--password` (or `--key-file`)
+are required. A device without a username or password is an error; yangctl
+never prompts.
 
 `~/.yangctl/config`:
 
 ```yaml
-default-profile: fx
 profiles:
   fx:
     host: 192.0.2.10
-    port: 830          # default
+    port: 832          # default 830
     username: admin
     # key-file: ~/.ssh/id_ed25519
     # models: ~/yang/fx   # fallback for devices without <get-schema>
-  dev:
-    host: 127.0.0.1
-    username: netconf
 ```
 
-`~/.yangctl/credentials` (mode 0600):
+`~/.yangctl/credentials` (mode 0600), keyed by device name, which may be an IP:
 
 ```yaml
 fx:
   password: secret
-dev:
-  password: netconf
+"192.0.2.20":
+  username: ops
+  password: secret
 ```
 
-Precedence: flags > `YANGCTL_*` env (`YANGCTL_PROFILE`, `YANGCTL_HOST`, `YANGCTL_PORT`,
-`YANGCTL_USERNAME`, `YANGCTL_PASSWORD`, `YANGCTL_KEY_FILE`, `YANGCTL_MODELS`,
-`YANGCTL_TIMEOUT`) > `./.env` > the files above. `YANGCTL_HOME` moves `~/.yangctl`.
+```sh
+yangctl fx schema sync
+yangctl 192.0.2.20 get /interfaces-state/interface
+yangctl 192.0.2.30:830 --username admin --password '...' schema sync   # ad hoc
+```
 
-If there is no password or key, yangctl asks for a password on the terminal.
+Precedence: flags > `YANGCTL_*` env (`YANGCTL_USERNAME`, `YANGCTL_PASSWORD`,
+`YANGCTL_PORT`, `YANGCTL_KEY_FILE`, `YANGCTL_MODELS`, `YANGCTL_TIMEOUT`) >
+`./.env` > the files above. `--password` is visible in shell history and `ps`;
+prefer the credentials file or `YANGCTL_PASSWORD`. `YANGCTL_HOME` moves
+`~/.yangctl`. The schema cache is per device name.
+
 Host keys are trusted on first use and pinned in `~/.yangctl/known_hosts`.
 
 ## schema sync
 
 ```sh
-yangctl -p fx schema sync            # yang-library → get-schema → cache → index
-yangctl -p fx schema sync --force    # re-download everything, rebuild the index
-yangctl -p fx schema sync --models ./yang   # use local files where get-schema is missing/fails
+yangctl fx schema sync            # yang-library → get-schema → cache → index
+yangctl fx schema sync --force    # re-download everything, rebuild the index
+yangctl fx schema sync --models ./yang   # use local files where get-schema is missing/fails
 ```
 
 1. Reads the module list from `ietf-yang-library` (RFC 8525), then legacy
@@ -70,13 +82,13 @@ yangctl -p fx schema sync --models ./yang   # use local files where get-schema i
 These read the cache from the last sync and never contact the device.
 
 ```sh
-yangctl schema list                    # modules: revision, implement/import, deviated by
-yangctl schema list hardware --deviated
-yangctl schema tree -d 1               # top-level nodes, grouped by module
-yangctl schema tree /hardware-state/component --state
-yangctl schema find serial             # paths whose node name contains "serial"
-yangctl schema find 'oper-stat*' --state
-yangctl schema find '/interfaces-state/*/oper-status'
+yangctl fx schema list                    # modules: revision, implement/import, deviated by
+yangctl fx schema list hardware --deviated
+yangctl fx schema tree -d 1               # top-level nodes, grouped by module
+yangctl fx schema tree /hardware-state/component --state
+yangctl fx schema find serial             # paths whose node name contains "serial"
+yangctl fx schema find 'oper-stat*' --state
+yangctl fx schema find '/interfaces-state/*/oper-status'
 ```
 
 The tree is pyang style: `rw`/`ro` for config/state, `*` lists and leaf-lists
@@ -84,8 +96,26 @@ The tree is pyang style: `rw`/`ro` for config/state, `*` lists and leaf-lists
 another module's augment. Paths are prefix-free (`/hardware/component[name=X]`);
 use `module:name` to pick between same-named nodes. `-o json` on all three.
 
-Shell completion of paths comes from the same cache:
+Shell completion of devices (from the config files) and paths (from the cache):
 `source <(yangctl completion bash)` (or zsh/fish).
+
+## Reading data
+
+```sh
+yangctl fx get /hardware-state/component                       # list → table
+yangctl fx get /hardware-state/component \
+    -c name,class,parent,model-name,serial-num,state/oper-state \
+    --where 'parent=Slot-*' --where state/oper-state=enabled  # active boards
+yangctl fx get '/hardware-state/component[name=Board-LT2]'     # one entry → tree
+yangctl fx get '/hardware-state/component[class=nokia-hwi:lt]' # server-side content match
+yangctl fx get-config /hardware/component -c name,class,parent
+```
+
+`get` uses `<get-data>` on `ds:operational` when the device has
+`ietf-netconf-nmda`, else `<get>`; legacy `*-state` trees always use `<get>`
+(`--rpc` overrides). `-o tree|table|json|xml`, `--with-defaults report-all`,
+`--show-rpc` to see the exchange. `--where` filters list entries client-side
+(glob; `class=lt` also matches `nokia-hwi:lt`).
 
 ## Dev target
 
