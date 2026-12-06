@@ -49,7 +49,7 @@ func init() {
 	f := schemaSyncCmd.Flags()
 	f.BoolVar(&syncOpts.force, "force", false, "re-download all modules and rebuild the index")
 	f.String(config.KeyModels, "", "directory of .yang files for devices without get-schema")
-	f.IntVar(&syncOpts.workers, "workers", 4, "concurrent get-schema requests")
+	f.IntVar(&syncOpts.workers, "workers", 1, "concurrent get-schema requests (the Nokia FX NT drops the session above 1)")
 	f.BoolVarP(&syncOpts.verbose, "verbose", "v", false, "list every warning")
 	schemaCmd.AddCommand(schemaSyncCmd)
 	rootCmd.AddCommand(schemaCmd)

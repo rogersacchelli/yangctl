@@ -45,6 +45,18 @@ Cobra + Viper, `openconfig/goyang` (YANG parsing), `scrapligo` or `nemith/netcon
   physical-index, firmware-rev, software-rev, uuid, state/usage-state, state/alarm-state as not-supported.
   It does not remove serial-num/model-name/oper-state. Next step: `<get>` on `/hardware-state`.
 - `ont.yang` (namespace .../management-solutions/ont) is an Altiplano intent type, controller-only.
+- NETCONF on port 832 here. yang-library lists 253 modules/submodules (192 implemented); all get-schema OK.
+- The FX NT drops the session (EOF / closed connection) when several RPCs are pipelined: `schema sync`
+  defaults to `--workers 1` (sequential sync of 253 modules takes ~13s).
+
+## goyang limitations (worked around in internal/schema)
+- `Process()` returns before applying augments/deviations if any import fails or any module has an
+  entry error (e.g. FX `nokia-software-digital-signature-verification`: unknown type bbf-sim:software-name).
+  We exclude modules with unresolvable imports and retry, then run the augment/deviation phases ourselves.
+- `augment` inside `uses` is ignored, and two under one `uses` fails the module
+  (ietf-ipv4/ipv6-unicast-routing): we drop them with a warning.
+- Some deviation targets aren't found (paths through choice/case or uses-augment nodes, e.g. TLS
+  certificate subtrees in nokia-debug, ipfix, syslog, licensing): ~25 warnings on the FX, not yet fixed.
 
 ## Status
 - Scaffolded; `schema sync` implemented and tested against netopeer2 (see README for layout).

@@ -20,7 +20,7 @@ import (
 
 // IndexVersion changes whenever the Index layout or build rules change, so
 // old caches are rebuilt.
-const IndexVersion = 1
+const IndexVersion = 3
 
 // Kind of a data node.
 type Kind uint8
@@ -94,24 +94,81 @@ type Source struct {
 func Build(srcs []Source, fingerprint string) *Index {
 	ix := &Index{Version: IndexVersion, Fingerprint: fingerprint, Built: time.Now().UTC(), Modules: map[string]string{}}
 
-	ms := yang.NewModules()
-	seen := map[string]bool{}
 	// Implemented revisions first so they win when two revisions share a name.
 	sort.SliceStable(srcs, func(i, j int) bool { return srcs[i].Implemented && !srcs[j].Implemented })
+	var ps []prepared
+	seen := map[string]bool{}
 	for _, s := range srcs {
 		if seen[s.Name] {
 			ix.Warnings = append(ix.Warnings, fmt.Sprintf("%s: another revision of %s already loaded, skipped", s.Key, s.Name))
 			continue
 		}
-		if err := ms.Parse(s.Content, s.Key+".yang"); err != nil {
+		p, warns, err := prepare(s)
+		if err != nil {
 			ix.Warnings = append(ix.Warnings, fmt.Sprintf("%s: %v", s.Key, err))
 			continue
 		}
+		ix.Warnings = append(ix.Warnings, warns...)
 		seen[s.Name] = true
+		ps = append(ps, p)
 	}
 
-	for _, err := range ms.Process() {
-		ix.Warnings = append(ix.Warnings, err.Error())
+	// goyang stops before applying augments and deviations if any import
+	// cannot be resolved, which would silently lose every deviation on the
+	// device. So drop modules whose imports are unresolvable (and their
+	// dependents) and retry, until Process gets past import resolution.
+	excluded := map[string]bool{}
+	var ms *yang.Modules
+	for attempt := 0; ; attempt++ {
+		ms = yang.NewModules()
+		var warns []string
+		for _, p := range ps {
+			if excluded[p.Name] {
+				continue
+			}
+			if err := ms.Parse(p.Content, p.Key+".yang"); err != nil {
+				warns = append(warns, fmt.Sprintf("%s: %v", p.Key, err))
+			}
+		}
+		var errs []error
+		if err := safe("processing modules", func() { errs = ms.Process() }); err != nil {
+			warns = append(warns, err.Error())
+		}
+		missing := map[string]bool{}
+		for _, err := range errs {
+			warns = append(warns, err.Error())
+			msg := err.Error()
+			for _, pfx := range []string{"no such module: ", "no such submodule: "} {
+				if i := strings.Index(msg, pfx); i >= 0 {
+					missing[strings.TrimSpace(msg[i+len(pfx):])] = true
+				}
+			}
+		}
+		newly := dependents(ps, missing, excluded)
+		if len(newly) == 0 || attempt >= 10 {
+			if len(errs) > 0 {
+				if err := safe("applying augments and deviations", func() {
+					for _, err := range finishProcess(ms) {
+						warns = append(warns, err.Error())
+					}
+				}); err != nil {
+					warns = append(warns, err.Error())
+				}
+			}
+			ix.Warnings = append(ix.Warnings, warns...)
+			break
+		}
+		for _, n := range newly {
+			excluded[n] = true
+		}
+	}
+	if len(excluded) > 0 {
+		var names []string
+		for n := range excluded {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		ix.Warnings = append(ix.Warnings, fmt.Sprintf("left out %d modules whose imports could not be resolved: %s", len(names), strings.Join(names, ", ")))
 	}
 
 	for _, m := range ms.Modules {
@@ -127,12 +184,18 @@ func Build(srcs []Source, fingerprint string) *Index {
 		if !ok || m.Kind() != "module" {
 			continue
 		}
-		e := yang.ToEntry(m)
-		for _, c := range dataChildren(e) {
-			n := convert(c, ms)
-			if n == nil {
-				continue
+		var roots []*Node
+		if err := safe(s.Key, func() {
+			for _, c := range dataChildren(yang.ToEntry(m)) {
+				if n := convert(c, ms); n != nil {
+					roots = append(roots, n)
+				}
 			}
+		}); err != nil {
+			ix.Warnings = append(ix.Warnings, err.Error())
+			continue
+		}
+		for _, n := range roots {
 			k := n.Namespace + " " + n.Name
 			if byName[k] != nil {
 				continue
@@ -222,6 +285,72 @@ func convert(e *yang.Entry, ms *yang.Modules) *Node {
 		sortNodes(n.Children)
 	}
 	return n
+}
+
+// finishProcess runs the augment and deviation phases of yang.Modules.Process
+// when Process returned early because some module had errors (one unknown
+// type in one vendor module would otherwise drop every augment and deviation
+// on the device). It detects the early return by finding augments that can
+// still be applied: a completed Process leaves none.
+func finishProcess(ms *yang.Modules) []error {
+	seen := map[*yang.Module]bool{}
+	var mods []*yang.Module
+	for _, set := range []map[string]*yang.Module{ms.Modules, ms.SubModules} {
+		for _, m := range set {
+			if !seen[m] {
+				seen[m] = true
+				mods = append(mods, m)
+			}
+		}
+	}
+	sort.Slice(mods, func(i, j int) bool { return mods[i].Name < mods[j].Name })
+
+	total := 0
+	pending := mods
+	for len(pending) > 0 {
+		processed := 0
+		var next []*yang.Module
+		for _, m := range pending {
+			p, skipped := yang.ToEntry(m).Augment(false)
+			processed += p
+			if skipped > 0 {
+				next = append(next, m)
+			}
+		}
+		total += processed
+		pending = next
+		if processed == 0 {
+			break
+		}
+	}
+	if total == 0 {
+		return nil // Process had completed
+	}
+	for _, m := range mods {
+		yang.ToEntry(m).FixChoice()
+	}
+	var errs []error
+	done := map[string]bool{}
+	for _, m := range mods {
+		e := yang.ToEntry(m)
+		if !done[e.Name] {
+			done[e.Name] = true
+			errs = append(errs, e.ApplyDeviate(ms.ParseOptions.DeviateOptions)...)
+		}
+	}
+	return errs
+}
+
+// safe runs f, turning a goyang panic (it has a few on incomplete module
+// sets, e.g. unresolved imports) into an error.
+func safe(what string, f func()) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%s: goyang failed: %v (often caused by missing imports)", what, r)
+		}
+	}()
+	f()
+	return nil
 }
 
 func sortNodes(ns []*Node) {
