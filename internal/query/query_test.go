@@ -176,3 +176,12 @@ func TestLookupListColumn(t *testing.T) {
 		t.Error("--where on a list column should match a key")
 	}
 }
+
+func TestKeyValues(t *testing.T) {
+	elems, _, _, _ := parse(t)
+	got := KeyValues(elems)
+	want := []string{"Board-1", "Board-Fan.TEMP1"}
+	if v := got["/hardware-state/component/name"]; len(got) != 1 || strings.Join(v, ",") != strings.Join(want, ",") {
+		t.Errorf("got %v", got)
+	}
+}
