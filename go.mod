@@ -1,4 +1,4 @@
-module yangctl
+module github.com/rogersacchelli/yangctl
 
 go 1.27.4
 

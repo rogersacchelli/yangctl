@@ -13,13 +13,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 	"nemith.io/netconf"
 	ncssh "nemith.io/netconf/transport/ssh"
 
-	"yangctl/internal/config"
+	"github.com/rogersacchelli/yangctl/internal/config"
 )
 
 // Well-known capability / namespace URIs.
@@ -36,6 +37,9 @@ type Client struct {
 	tr   *ncssh.Transport
 	// ShowRPC, when set, receives every request and reply.
 	ShowRPC io.Writer
+	// Timeout bounds each RPC, from sending it to reading the whole reply.
+	// On expiry the session is closed (a stalled reply cannot be resumed).
+	Timeout time.Duration
 }
 
 // Dial opens an SSH connection and a NETCONF session to the profile's target.
@@ -64,7 +68,7 @@ func Dial(ctx context.Context, p *config.Profile) (*Client, error) {
 		_ = tr.Close()
 		return nil, fmt.Errorf("netconf hello with %s: %w", p.Addr(), err)
 	}
-	return &Client{sess: sess, tr: tr}, nil
+	return &Client{sess: sess, tr: tr, Timeout: p.Timeout}, nil
 }
 
 // Close ends the session.
@@ -93,6 +97,47 @@ func (c *Client) HasCapability(uri string) bool {
 // Call sends op (the XML inside <rpc>) and returns the inner XML of
 // <rpc-reply>. rpc-errors of severity error are returned as an error.
 func (c *Client) Call(ctx context.Context, op string) ([]byte, error) {
+	if c.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.Timeout)
+		defer cancel()
+		// Do honours ctx only until the reply starts; reading a reply that
+		// stalls midway blocks on the transport, so close it on expiry.
+		done := make(chan struct{})
+		defer close(done)
+		go func() {
+			select {
+			case <-ctx.Done():
+				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					_ = c.tr.Close()
+				}
+			case <-done:
+			}
+		}()
+	}
+	raw, err := c.call(ctx, op)
+	// Checked even without an error: a reply cut short by closing the
+	// transport can read as a clean EOF.
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, fmt.Errorf("no reply within %s (raise --timeout for large replies)", c.Timeout)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var reply struct {
+		netconf.RPCReply
+		Inner []byte `xml:",innerxml"`
+	}
+	if err := xml.Unmarshal(raw, &reply); err != nil {
+		return nil, fmt.Errorf("parsing rpc-reply: %w", err)
+	}
+	if errs := reply.RPCErrors.Filter(netconf.SevError); len(errs) > 0 {
+		return nil, newRPCErrors(errs)
+	}
+	return reply.Inner, nil
+}
+
+func (c *Client) call(ctx context.Context, op string) ([]byte, error) {
 	rpc := c.sess.Prepare(netconf.NewRPC(op) /* string innerxml is sent verbatim */)
 	if c.ShowRPC != nil {
 		b, _ := xml.MarshalIndent(rpc, "", "  ")
@@ -110,17 +155,7 @@ func (c *Client) Call(ctx context.Context, op string) ([]byte, error) {
 	if c.ShowRPC != nil {
 		fmt.Fprintf(c.ShowRPC, "<-- rpc-reply\n%s\n", raw)
 	}
-	var reply struct {
-		netconf.RPCReply
-		Inner []byte `xml:",innerxml"`
-	}
-	if err := xml.Unmarshal(raw, &reply); err != nil {
-		return nil, fmt.Errorf("parsing rpc-reply: %w", err)
-	}
-	if errs := reply.RPCErrors.Filter(netconf.SevError); len(errs) > 0 {
-		return nil, errs
-	}
-	return reply.Inner, nil
+	return raw, nil
 }
 
 // Get runs <get> with an optional subtree filter and returns the inner XML

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"yangctl/internal/schema"
+	"github.com/rogersacchelli/yangctl/internal/schema"
 )
 
 // ---- tree ----

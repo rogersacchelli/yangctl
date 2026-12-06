@@ -1,0 +1,73 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSaveKeepsOtherContent(t *testing.T) {
+	setup(t, `# my devices
+profiles:
+  lab:  # the lab box
+    host: 192.0.2.1
+    username: admin
+  fx:
+    host: 1.1.1.1
+`, `lab:
+  password: keep-me
+`)
+	pw := "no" // YAML would read a plain no as a boolean
+	cfgPath, credsPath, err := Save("fx", Settings{Host: "10.18.76.145", Port: 832, Username: "admin", Password: &pw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := os.ReadFile(cfgPath)
+	for _, want := range []string{"# my devices", "# the lab box", "host: 10.18.76.145", "port: 832"} {
+		if !strings.Contains(string(cfg), want) {
+			t.Errorf("config lost %q:\n%s", want, cfg)
+		}
+	}
+	if st, _ := os.Stat(credsPath); st.Mode().Perm() != 0o600 {
+		t.Errorf("credentials mode %o", st.Mode().Perm())
+	}
+
+	p, err := Resolve("fx", flags())
+	if err != nil || p.Password != "no" || p.Port != 832 || p.Username != "admin" {
+		t.Fatalf("fx after save: %+v %v", p, err)
+	}
+	if p, err := Resolve("lab", flags()); err != nil || p.Password != "keep-me" {
+		t.Errorf("lab changed: %+v %v", p, err)
+	}
+
+	// A device keyed by IP, and removing a key with an empty value.
+	pw2 := "pw"
+	if _, _, err := Save("10.0.0.9", Settings{Username: "ops", Password: &pw2}); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := Resolve("10.0.0.9", flags()); err != nil || p.Host != "10.0.0.9" || p.Username != "ops" {
+		t.Errorf("ip device: %+v %v", p, err)
+	}
+	if _, _, err := Save("fx", Settings{Host: "10.18.76.145", Username: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := Resolve("fx", flags()); p.Port != 830 || p.Password != "no" {
+		t.Errorf("port should fall back to 830 and the password stay: %+v", p)
+	}
+}
+
+func TestSaveCreatesFiles(t *testing.T) {
+	setup(t, "", "")
+	pw := "secret"
+	cfgPath, _, err := Save("new", Settings{Host: "h", Username: "u", Password: &pw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(cfgPath) != "config" {
+		t.Fatal(cfgPath)
+	}
+	if p, err := Resolve("new", flags()); err != nil || p.Host != "h" {
+		t.Errorf("%+v %v", p, err)
+	}
+}

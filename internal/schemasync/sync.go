@@ -17,9 +17,9 @@ import (
 
 	"github.com/openconfig/goyang/pkg/yang"
 
-	"yangctl/internal/schema"
-	"yangctl/internal/store"
-	"yangctl/internal/yanglib"
+	"github.com/rogersacchelli/yangctl/internal/schema"
+	"github.com/rogersacchelli/yangctl/internal/store"
+	"github.com/rogersacchelli/yangctl/internal/yanglib"
 )
 
 // Fetcher downloads one module or submodule's YANG text.

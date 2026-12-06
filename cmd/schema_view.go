@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"yangctl/internal/schema"
+	"github.com/rogersacchelli/yangctl/internal/schema"
 )
 
 var (
@@ -56,9 +56,9 @@ augmentations and deviations applied:
 Paths are prefix-free, e.g. /hardware/component. Key predicates are
 accepted and ignored: /hardware/component[name=Board-LT2]/state.
 Use module:name to pick between same-named nodes from different modules.`,
-	Example: `  yangctl fx schema tree                       # everything
-  yangctl fx schema tree -d 1                  # top-level nodes only
-  yangctl fx schema tree /hardware-state/component --state`,
+	Example: `  yangctl schema tree fx                       # everything
+  yangctl schema tree fx -d 1                  # top-level nodes only
+  yangctl schema tree fx /hardware-state/component --state`,
 	Args:              cobra.MaximumNArgs(1),
 	ValidArgsFunction: completeSchemaPath,
 	RunE:              runSchemaTree,
@@ -73,9 +73,9 @@ as [key] hints.
 The pattern is matched case-insensitively against node names: as a substring,
 or as a glob if it contains * ? or [. A pattern containing / is matched
 against the whole path instead (e.g. 'hardware*/serial-num').`,
-	Example: `  yangctl fx schema find serial
-  yangctl fx schema find 'oper-stat*' --state
-  yangctl fx schema find '/interfaces-state/*/oper-status'`,
+	Example: `  yangctl schema find fx serial
+  yangctl schema find fx 'oper-stat*' --state
+  yangctl schema find fx '/interfaces-state/*/oper-status'`,
 	Args: cobra.ExactArgs(1),
 	RunE: runSchemaFind,
 }
@@ -119,7 +119,7 @@ func loadIndex(cmd *cobra.Command) (string, *schema.Index, error) {
 		return "", nil, err
 	}
 	if ix == nil {
-		return "", nil, fmt.Errorf("no schema index for device %q: run `yangctl %s schema sync`", name, name)
+		return "", nil, fmt.Errorf("no schema index for device %q: run `yangctl schema sync %s`", name, name)
 	}
 	return name, ix, nil
 }
@@ -146,7 +146,7 @@ func runSchemaList(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if man == nil || man.Library == nil {
-		return fmt.Errorf("device %q was never synced: run `yangctl %s schema sync`", name, name)
+		return fmt.Errorf("device %q was never synced: run `yangctl schema sync %s`", name, name)
 	}
 
 	filter := ""

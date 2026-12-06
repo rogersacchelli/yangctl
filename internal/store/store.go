@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"yangctl/internal/yanglib"
+	"github.com/rogersacchelli/yangctl/internal/yanglib"
 )
 
 // Store is rooted at <yangctl home>/cache.

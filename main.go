@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"yangctl/cmd"
+	"github.com/rogersacchelli/yangctl/cmd"
 )
 
 func main() {

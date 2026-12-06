@@ -15,7 +15,7 @@ import (
 
 	"github.com/openconfig/goyang/pkg/yang"
 
-	"yangctl/internal/store"
+	"github.com/rogersacchelli/yangctl/internal/store"
 )
 
 // IndexVersion changes whenever the Index layout or build rules change, so

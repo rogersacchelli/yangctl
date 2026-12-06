@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"yangctl/internal/schema"
+	"github.com/rogersacchelli/yangctl/internal/schema"
 )
 
 const hwMod = `module hw {
@@ -58,6 +58,34 @@ func TestFilter(t *testing.T) {
 	}
 	got := Filter(chain, segs)
 	want := `<hardware-state xmlns="urn:hw"><component><name>a&lt;b</name><mac xmlns="urn:ext"/></component></hardware-state>`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestFilterSelections(t *testing.T) {
+	ix := index(t)
+	chain, segs, err := ix.ResolvePath("/hardware-state/component")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel := func(rel string) []*schema.Node {
+		full, err := ix.Resolve("/hardware-state/component/" + rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return full[2:]
+	}
+	got := Filter(chain, segs, sel("class"), sel("state/oper-state"), sel("mac"), sel("state"))
+	want := `<hardware-state xmlns="urn:hw"><component><name/><class/><state/><mac xmlns="urn:ext"/></component></hardware-state>`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+
+	// With a key predicate the key is a content match, not a selection.
+	chain, segs, _ = ix.ResolvePath("/hardware-state/component[name=LT2]")
+	got = Filter(chain, segs, sel("state/oper-state"), sel("class"))
+	want = `<hardware-state xmlns="urn:hw"><component><name>LT2</name><state><oper-state/></state><class/></component></hardware-state>`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

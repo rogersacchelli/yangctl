@@ -6,9 +6,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"yangctl/internal/nc"
-	"yangctl/internal/query"
-	"yangctl/internal/schema"
+	"github.com/rogersacchelli/yangctl/internal/nc"
+	"github.com/rogersacchelli/yangctl/internal/query"
+	"github.com/rogersacchelli/yangctl/internal/schema"
 )
 
 var getOpts struct {
@@ -25,6 +25,10 @@ const getLong = `Paths are prefix-free schema paths; yangctl adds the namespaces
   /hardware-state/component[name=Board-LT2]      one entry (key)
   /hardware-state/component[class=nokia-hwi:lt]  content match on a leaf
 
+Leaves after the path (relative paths such as class or state/oper-state)
+ask the device for only those nodes, plus the list keys; on a list they are
+also the table columns.
+
 Output (-o): a list target prints as a table, anything else as a tree.
 -c picks table columns as relative paths (state/oper-state); --where
 filters list entries on the client:
@@ -35,7 +39,7 @@ filters list entries on the client:
 json is RFC 7951 style; xml is the reply data, re-indented.`
 
 var getCmd = &cobra.Command{
-	Use:   "get <path>",
+	Use:   "get <path> [leaf...]",
 	Short: "Read operational state and config",
 	Long: `Reads config and state data at a schema path.
 
@@ -44,26 +48,27 @@ Uses <get-data> on the operational datastore when the device supports NMDA
 always use <get>. --rpc forces one.
 
 ` + getLong,
-	Example: `  yangctl fx get /hardware-state/component
-  yangctl fx get /hardware-state/component -c name,class,model-name,state/oper-state
-  yangctl fx get /interfaces-state/interface --where oper-status=up
-  yangctl fx get /hardware-state/component[name=Board-LT2] -o json`,
-	Args:              cobra.ExactArgs(1),
-	ValidArgsFunction: completeSchemaPath,
-	RunE:              func(cmd *cobra.Command, args []string) error { return runGet(cmd, args[0], false) },
+	Example: `  yangctl get fx /hardware-state/component
+  yangctl get fx /hardware-state/component class parent state/oper-state
+  yangctl get fx /hardware-state/component -c name,class,model-name,state/oper-state
+  yangctl get fx /interfaces-state/interface --where oper-status=up
+  yangctl get fx /hardware-state/component[name=Board-LT2] -o json`,
+	Args:              cobra.MinimumNArgs(1),
+	ValidArgsFunction: completeGetArgs,
+	RunE:              func(cmd *cobra.Command, args []string) error { return runGet(cmd, args[0], args[1:], false) },
 }
 
 var getConfigCmd = &cobra.Command{
-	Use:   "get-config <path>",
+	Use:   "get-config <path> [leaf...]",
 	Short: "Read configuration from the running datastore",
 	Long: `Reads configuration at a schema path with <get-config> on running.
 
 ` + getLong,
-	Example: `  yangctl fx get-config /hardware/component
-  yangctl fx get-config /interfaces/interface -c name,type,enabled`,
-	Args:              cobra.ExactArgs(1),
-	ValidArgsFunction: completeSchemaPath,
-	RunE:              func(cmd *cobra.Command, args []string) error { return runGet(cmd, args[0], true) },
+	Example: `  yangctl get-config fx /hardware/component
+  yangctl get-config fx /interfaces/interface -c name,type,enabled`,
+	Args:              cobra.MinimumNArgs(1),
+	ValidArgsFunction: completeGetArgs,
+	RunE:              func(cmd *cobra.Command, args []string) error { return runGet(cmd, args[0], args[1:], true) },
 }
 
 func init() {
@@ -78,7 +83,7 @@ func init() {
 	getCmd.Flags().StringVar(&getOpts.rpc, "rpc", "auto", "auto|get|get-data")
 }
 
-func runGet(cmd *cobra.Command, path string, configOnly bool) error {
+func runGet(cmd *cobra.Command, path string, leaves []string, configOnly bool) error {
 	// Everything that can fail offline is checked before connecting.
 	name, ix, err := loadIndex(cmd)
 	if err != nil {
@@ -89,11 +94,22 @@ func runGet(cmd *cobra.Command, path string, configOnly bool) error {
 		return err
 	}
 	if len(chain) == 0 {
-		return fmt.Errorf("give a path below /; use `yangctl %s schema tree -d 1` to see the top-level nodes", device)
+		return fmt.Errorf("give a path below /; use `yangctl schema tree %s -d 1` to see the top-level nodes", device)
 	}
 	target := chain[len(chain)-1]
 	if configOnly && !target.Config {
-		return fmt.Errorf("%s is state data (config false): use `yangctl %s get`", schema.FormatPath(chain, false), device)
+		return fmt.Errorf("%s is state data (config false): use `yangctl get %s`", schema.FormatPath(chain, false), device)
+	}
+	var selections [][]*schema.Node
+	for _, leaf := range leaves {
+		sel, err := resolveLeaf(ix, chain, leaf)
+		if err != nil {
+			return err
+		}
+		if configOnly && !sel[len(sel)-1].Config {
+			return fmt.Errorf("%s is state data (config false): get-config cannot return it", leaf)
+		}
+		selections = append(selections, sel)
 	}
 	var conds []query.Cond
 	for _, w := range getOpts.where {
@@ -107,13 +123,20 @@ func runGet(cmd *cobra.Command, path string, configOnly bool) error {
 	if len(conds) > 0 && !isList {
 		return fmt.Errorf("--where filters list entries, but %s is a %s", target.Name, target.Kind)
 	}
-	output := getOpts.output
-	if len(getOpts.columns) > 0 && output == "" {
-		output = "table"
+	// A list read whole prints as a table; one entry (every key given) or a
+	// non-list as a tree. -c asks for a table explicitly.
+	keyed := 0
+	for _, kv := range segs[len(segs)-1].Keys {
+		for _, k := range target.Keys {
+			if kv.Name == k {
+				keyed++
+			}
+		}
 	}
+	output := getOpts.output
 	if output == "" {
 		output = "tree"
-		if isList && len(segs[len(segs)-1].Keys) < len(target.Keys) {
+		if isList && (len(getOpts.columns) > 0 || keyed < len(target.Keys)) {
 			output = "table"
 		}
 	}
@@ -144,7 +167,7 @@ func runGet(cmd *cobra.Command, path string, configOnly bool) error {
 		return err
 	}
 	defer closeClient(c)
-	q := nc.Query{Subtree: query.Filter(chain, segs), WithDefaults: getOpts.withDefaults}
+	q := nc.Query{Subtree: query.Filter(chain, segs, selections...), WithDefaults: getOpts.withDefaults}
 	var data []byte
 	switch rpc {
 	case "get-config":
@@ -167,7 +190,7 @@ func runGet(cmd *cobra.Command, path string, configOnly bool) error {
 
 	if rpc == "get-data" && !query.HasState(elems) {
 		if legacy := chain[0].Name + "-state"; ix.HasRoot(legacy) {
-			fmt.Fprintf(cmd.ErrOrStderr(), "note: the device returned no state under /%s; it may only report it in the legacy tree: yangctl %s get /%s%s\n",
+			fmt.Fprintf(cmd.ErrOrStderr(), "note: the device returned no state under /%s; it may only report it in the legacy tree: yangctl get %s /%s%s\n",
 				chain[0].Name, device, legacy, strings.TrimPrefix(schema.FormatPath(chain, false), "/"+chain[0].Name))
 		}
 	}
@@ -183,6 +206,12 @@ func runGet(cmd *cobra.Command, path string, configOnly bool) error {
 	switch output {
 	case "table":
 		cols := getOpts.columns
+		if len(cols) == 0 && len(selections) > 0 {
+			cols = append([]string{}, target.Keys...)
+			for i, sel := range selections {
+				cols = append(cols, leafColumns(strings.Trim(leaves[i], "/"), sel[len(sel)-1])...)
+			}
+		}
 		if len(cols) == 0 {
 			cols = query.DefaultColumns(target, entries)
 		}
@@ -224,4 +253,54 @@ func chooseRPC(profile string, chain []*schema.Node) (string, error) {
 		}
 	}
 	return "get", nil
+}
+
+// resolveLeaf resolves a leaf argument relative to the target path and
+// returns the chain below the target.
+func resolveLeaf(ix *schema.Index, chain []*schema.Node, leaf string) ([]*schema.Node, error) {
+	rel := strings.Trim(leaf, "/")
+	if rel == "" || strings.ContainsAny(rel, "[]") {
+		return nil, fmt.Errorf("leaf %q: give a relative path such as state/oper-state, without predicates", leaf)
+	}
+	full, err := ix.Resolve(schema.FormatPath(chain, false) + "/" + rel)
+	if err != nil {
+		return nil, fmt.Errorf("leaf %q: %w", leaf, err)
+	}
+	return full[len(chain):], nil
+}
+
+// completeGetArgs completes the path, then leaves relative to it.
+func completeGetArgs(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if len(args) == 0 {
+		return completeSchemaPath(cmd, args, toComplete)
+	}
+	_, ix, err := loadIndex(cmd)
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	chain, err := ix.Resolve(args[0])
+	if err != nil || len(chain) == 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	base := schema.FormatPath(chain, false)
+	var out []string
+	for _, c := range pathCompletions(ix, base+"/"+strings.TrimPrefix(toComplete, "/")) {
+		out = append(out, strings.TrimPrefix(c, base+"/"))
+	}
+	return out, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
+}
+
+// leafColumns turns a selected node into table columns: a leaf is one
+// column; a container gives one column per leaf directly inside it.
+func leafColumns(rel string, n *schema.Node) []string {
+	if n.Kind == schema.Leaf || n.Kind == schema.LeafList {
+		return []string{rel}
+	}
+	var cols []string
+	for _, c := range n.Children {
+		if c.Kind == schema.Leaf || c.Kind == schema.LeafList {
+			cols = append(cols, rel+"/"+c.Name)
+		}
+	}
+	return cols
 }

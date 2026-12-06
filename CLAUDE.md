@@ -24,7 +24,7 @@ Full spec: "NETCONF/YANG CLI — Project Description & Requirements" (Claude Doc
 - Paths: prefix-free schema paths with keys, e.g. `/hardware/component[name=Board-LT2]`; yangctl adds namespaces.
 - Output: tree default, table for lists, `-o json|xml`, `--show-rpc`, `--with-defaults report-all`.
 - Completion: Cobra `ValidArgsFunction` over the cached index (offline). List keys from last-seen values.
-- Command form: `yangctl <device> <command>`. <device> = profile in `~/.yangctl/config` or entry in
+- Command form: `yangctl <command> <device> [args]` (e.g. `yangctl get fx /path`, `yangctl schema sync fx`); wired in cmd/device.go. <device> = profile in `~/.yangctl/config` or entry in
   `~/.yangctl/credentials` (0600), else the endpoint (host[:port]) with `--username`/`--password` required.
   Missing device/username/password is an error for every device command (offline ones too); no prompt.
   Precedence flags > env (`YANGCTL_*`) > `.env` > files. Files read with yaml (viper splits keys on ".");
@@ -71,4 +71,9 @@ Cobra + Viper, `openconfig/goyang` (YANG parsing), `scrapligo` or `nemith/netcon
 - NETCONF lib is `nemith.io/netconf` (module path moved from github.com/nemith/netconf).
 - `get` / `get-config` implemented (internal/query): path → subtree filter, get-data vs get, tree/table/json/xml,
   `-c` columns, `--where` client-side filters. get-data with no state + a legacy `-state` root prints a hint.
-- Next: merge NMDA + legacy `-state` trees automatically (should-have), list-key completion from last-seen values.
+- `get <path> [leaf...]`: leaves become selection nodes in the filter (keys added) and table columns.
+- `configure` / `configure list` (internal/config/write.go edits YAML via yaml.Node, keeps comments).
+- rpc-errors formatted (internal/nc/errors.go); `--timeout` bounds each RPC (transport closed on expiry).
+- Module path `github.com/rogersacchelli/yangctl`, MIT, GoReleaser snapshot OK (goreleaser in /root/sdk/bin).
+- Next (after 0.0.1): merge NMDA + legacy `-state` trees, list-key completion from last-seen values,
+  features, netopeer2 integration test.

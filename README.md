@@ -3,24 +3,45 @@
 A read-only, schema-driven NETCONF explorer. It learns the YANG schema from the
 device (standard or vendor modules) and caches it for offline browsing and completion.
 
-Status: 0.0.1 in progress. `schema sync|list|tree|find`, `get` and `get-config` are implemented.
+Release 0.0.1: `configure`, `schema sync|list|tree|find`, `get` and `get-config`.
+Read only: yangctl never edits configuration.
 
-## Build
+## Install
 
 ```sh
+go install github.com/rogersacchelli/yangctl@latest
+# or from a checkout:
 CGO_ENABLED=0 go build -o bin/yangctl .
 go test ./...
 ```
 
+Release archives for Linux, macOS and Windows (amd64/arm64) are built with
+GoReleaser (`goreleaser release --snapshot --clean` locally).
+
+## Quick start
+
+```sh
+yangctl configure fx          # asks for host, port, username, password
+yangctl schema sync fx        # learn the device's schema
+yangctl get fx /hardware-state/component name class state/oper-state
+```
+
 ## Devices and credentials
 
-Every command starts with the device: `yangctl <device> <command> ...`
+The device is the first argument after the command: `yangctl <command> <device> ...`
 
 `<device>` is a profile in `~/.yangctl/config` or an entry in
 `~/.yangctl/credentials`. If it is in neither, it is the endpoint itself
 (`host` or `host:port`) and `--username` plus `--password` (or `--key-file`)
-are required. A device without a username or password is an error; yangctl
-never prompts.
+are required. A device without a username or password is an error; only
+`configure` prompts.
+
+`yangctl configure <device>` creates or edits a device: on a terminal it asks
+for each value (Enter keeps the current one, the password is not echoed);
+flags (`--host`, `--port`, `--username`, `--password`, `--key-file`,
+`--models`) skip the questions, for scripts. It keeps other devices and
+comments in both files. `yangctl configure list` shows every device as
+yangctl would resolve it, with passwords shown only as set or not set.
 
 `~/.yangctl/config`:
 
@@ -45,9 +66,9 @@ fx:
 ```
 
 ```sh
-yangctl fx schema sync
-yangctl 192.0.2.20 get /interfaces-state/interface
-yangctl 192.0.2.30:830 --username admin --password '...' schema sync   # ad hoc
+yangctl schema sync fx
+yangctl get 192.0.2.20 /interfaces-state/interface
+yangctl schema sync 192.0.2.30:830 --username admin --password '...'   # ad hoc
 ```
 
 Precedence: flags > `YANGCTL_*` env (`YANGCTL_USERNAME`, `YANGCTL_PASSWORD`,
@@ -61,9 +82,9 @@ Host keys are trusted on first use and pinned in `~/.yangctl/known_hosts`.
 ## schema sync
 
 ```sh
-yangctl fx schema sync            # yang-library → get-schema → cache → index
-yangctl fx schema sync --force    # re-download everything, rebuild the index
-yangctl fx schema sync --models ./yang   # use local files where get-schema is missing/fails
+yangctl schema sync fx            # yang-library → get-schema → cache → index
+yangctl schema sync fx --force    # re-download everything, rebuild the index
+yangctl schema sync fx --models ./yang   # use local files where get-schema is missing/fails
 ```
 
 1. Reads the module list from `ietf-yang-library` (RFC 8525), then legacy
@@ -82,13 +103,13 @@ yangctl fx schema sync --models ./yang   # use local files where get-schema is m
 These read the cache from the last sync and never contact the device.
 
 ```sh
-yangctl fx schema list                    # modules: revision, implement/import, deviated by
-yangctl fx schema list hardware --deviated
-yangctl fx schema tree -d 1               # top-level nodes, grouped by module
-yangctl fx schema tree /hardware-state/component --state
-yangctl fx schema find serial             # paths whose node name contains "serial"
-yangctl fx schema find 'oper-stat*' --state
-yangctl fx schema find '/interfaces-state/*/oper-status'
+yangctl schema list fx                    # modules: revision, implement/import, deviated by
+yangctl schema list fx hardware --deviated
+yangctl schema tree fx -d 1               # top-level nodes, grouped by module
+yangctl schema tree fx /hardware-state/component --state
+yangctl schema find fx serial             # paths whose node name contains "serial"
+yangctl schema find fx 'oper-stat*' --state
+yangctl schema find fx '/interfaces-state/*/oper-status'
 ```
 
 The tree is pyang style: `rw`/`ro` for config/state, `*` lists and leaf-lists
@@ -102,13 +123,14 @@ Shell completion of devices (from the config files) and paths (from the cache):
 ## Reading data
 
 ```sh
-yangctl fx get /hardware-state/component                       # list → table
-yangctl fx get /hardware-state/component \
+yangctl get fx /hardware-state/component                       # list → table
+yangctl get fx /hardware-state/component \
     -c name,class,parent,model-name,serial-num,state/oper-state \
     --where 'parent=Slot-*' --where state/oper-state=enabled  # active boards
-yangctl fx get '/hardware-state/component[name=Board-LT2]'     # one entry → tree
-yangctl fx get '/hardware-state/component[class=nokia-hwi:lt]' # server-side content match
-yangctl fx get-config /hardware/component -c name,class,parent
+yangctl get fx '/hardware-state/component[name=Board-LT2]'     # one entry → tree
+yangctl get fx '/hardware-state/component[class=nokia-hwi:lt]' # server-side content match
+yangctl get-config fx /hardware/component -c name,class,parent
+yangctl get fx /hardware-state/component class serial-num state/oper-state  # only these leaves
 ```
 
 `get` uses `<get-data>` on `ds:operational` when the device has
@@ -116,6 +138,30 @@ yangctl fx get-config /hardware/component -c name,class,parent
 (`--rpc` overrides). `-o tree|table|json|xml`, `--with-defaults report-all`,
 `--show-rpc` to see the exchange. `--where` filters list entries client-side
 (glob; `class=lt` also matches `nokia-hwi:lt`).
+
+Leaves after the path (relative, e.g. `state/oper-state`) become selection
+nodes in the subtree filter, so the device returns only those plus the list
+keys; on a list they are also the table columns. `--timeout` (default 30s)
+bounds connecting and each RPC. Device errors show the error tag, message,
+path, bad element and app tag.
+
+## Known limitations (0.0.1)
+
+- Read only; no notifications. One NETCONF-over-SSH endpoint per device.
+- YANG `feature`/`if-feature` is ignored: nodes behind disabled features appear.
+- goyang drops `augment` statements inside `uses` (yangctl warns at sync), so
+  their nodes are missing from the index (e.g. ietf-ipv4/ipv6-unicast-routing).
+- Some deviation targets through choice/case or uses-augment nodes are not
+  found (about 25 warnings on a Nokia FX, mostly TLS/certificate subtrees);
+  those deviations are not applied.
+- On NMDA devices that keep state in a legacy `*-state` tree, `get` on the
+  NMDA tree returns config only and prints a hint; the two are not merged yet.
+- Shell completion of paths with `[`, `=` or `:` depends on the shell's word
+  splitting and may not complete; quote the path.
+- An identity in a content match (`[class=nokia-hwi:lt]`) is sent without an
+  `xmlns` for its prefix; ConfD accepts this, other servers may not.
+- Some devices (the FX NT) drop the session when RPCs are pipelined; `schema
+  sync` is sequential by default (`--workers`).
 
 ## Dev target
 

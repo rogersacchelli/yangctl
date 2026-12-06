@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"yangctl/internal/schema"
+	"github.com/rogersacchelli/yangctl/internal/schema"
 )
 
 // Elem is one element of a reply, annotated with its schema node when known.

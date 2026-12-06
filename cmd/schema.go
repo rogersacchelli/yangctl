@@ -9,10 +9,10 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"yangctl/internal/config"
-	"yangctl/internal/nc"
-	"yangctl/internal/schemasync"
-	"yangctl/internal/yanglib"
+	"github.com/rogersacchelli/yangctl/internal/config"
+	"github.com/rogersacchelli/yangctl/internal/nc"
+	"github.com/rogersacchelli/yangctl/internal/schemasync"
+	"github.com/rogersacchelli/yangctl/internal/yanglib"
 )
 
 var schemaCmd = &cobra.Command{

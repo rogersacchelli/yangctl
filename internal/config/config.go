@@ -1,5 +1,5 @@
 // Package config resolves the device named on the command line
-// (yangctl <device> <command>) into a connection profile.
+// (yangctl <command> <device>) into a connection profile.
 //
 // <device> is looked up as a profile in ~/.yangctl/config and as an entry in
 // ~/.yangctl/credentials. If it is in neither, it is taken as the endpoint
@@ -164,26 +164,60 @@ func Devices() []string {
 // an unknown device needs credentials on the command line (or env).
 func Resolve(device string, fs *pflag.FlagSet) (*Profile, error) {
 	if device == "" {
-		return nil, errors.New("missing device: yangctl <device> <command>")
+		return nil, errors.New("missing device: yangctl <command> <device>")
 	}
 	f, err := readFiles()
 	if err != nil {
 		return nil, err
 	}
+	p, src, err := f.lookup(device, fs)
+	if err != nil {
+		return nil, err
+	}
+	known := src.InConfig || src.InCreds
+	noSecret := p.Password == "" && p.KeyFile == ""
+	switch {
+	case !known && (p.Username == "" || noSecret):
+		return nil, fmt.Errorf("device %q is not in %s or %s: add it there (yangctl configure %s), or pass --username and --password (or --key-file)",
+			device, f.configPath, f.credsPath, device)
+	case p.Username == "":
+		return nil, fmt.Errorf("no username for device %q: set username in %s, or pass --username", device, f.configPath)
+	case noSecret:
+		return nil, fmt.Errorf("no password for device %q: set password in %s, or pass --password (or --key-file)", device, f.credsPath)
+	}
+	return p, nil
+}
+
+// Source says where a device's settings were found.
+type Source struct {
+	InConfig, InCreds bool
+}
+
+// Describe resolves a device like Resolve but without checking that it is
+// usable, for configure and configure list.
+func Describe(device string, fs *pflag.FlagSet) (*Profile, Source, error) {
+	f, err := readFiles()
+	if err != nil {
+		return nil, Source{}, err
+	}
+	return f.lookup(device, fs)
+}
+
+func (f *files) lookup(device string, fs *pflag.FlagSet) (*Profile, Source, error) {
 	prof, inConfig := f.profiles[device]
 	cred, inCreds := f.creds[device]
-	known := inConfig || inCreds
+	src := Source{InConfig: inConfig, InCreds: inCreds}
 
 	v := viper.New()
 	v.SetEnvPrefix("YANGCTL")
 	v.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
 	for _, k := range layeredKeys {
 		if err := v.BindEnv(k); err != nil {
-			return nil, err
+			return nil, src, err
 		}
 		if fl := fs.Lookup(k); fl != nil {
 			if err := v.BindPFlag(k, fl); err != nil {
-				return nil, err
+				return nil, src, err
 			}
 		}
 	}
@@ -222,7 +256,7 @@ func Resolve(device string, fs *pflag.FlagSet) (*Profile, error) {
 		if h, port, err := net.SplitHostPort(device); err == nil {
 			n, err := strconv.Atoi(port)
 			if err != nil || n <= 0 || n > 65535 {
-				return nil, fmt.Errorf("device %q: bad port %q", device, port)
+				return nil, src, fmt.Errorf("device %q: bad port %q", device, port)
 			}
 			p.Host = h
 			if fl := fs.Lookup(KeyPort); fl == nil || !fl.Changed {
@@ -234,17 +268,7 @@ func Resolve(device string, fs *pflag.FlagSet) (*Profile, error) {
 		p.Timeout = 30 * time.Second
 	}
 
-	noSecret := p.Password == "" && p.KeyFile == ""
-	switch {
-	case !known && (p.Username == "" || noSecret):
-		return nil, fmt.Errorf("device %q is not in %s or %s: add it there, or pass --username and --password (or --key-file)",
-			device, f.configPath, f.credsPath)
-	case p.Username == "":
-		return nil, fmt.Errorf("no username for device %q: set username in %s, or pass --username", device, f.configPath)
-	case noSecret:
-		return nil, fmt.Errorf("no password for device %q: set password in %s, or pass --password (or --key-file)", device, f.credsPath)
-	}
-	return p, nil
+	return p, src, nil
 }
 
 func expandHome(p string) string {
