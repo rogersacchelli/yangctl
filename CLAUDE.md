@@ -65,4 +65,9 @@ Cobra + Viper, `openconfig/goyang` (YANG parsing), `scrapligo` or `nemith/netcon
 - List-key completion: `get`/`get-config` record key values per device (store/values.go,
   query.KeyValues); pathCompletions completes `[key=` from them. cmd/completion.go patches
   cobra's bash script ('=' word-break strip missed the escaped single completion).
+- `shell` (cmd/shell.go): one nc.Client for many commands; commands are built fresh per line
+  (newGetCmd etc. are factories; binding a flag resets its variable). `activeShell` makes
+  runGet/loadIndex use the shell's session and index (withClient). Startup runs
+  schemasync.Check (content-id, else module list vs manifest) and refuses when out of sync.
+  Line editing: github.com/chzyer/readline (pure Go, MIT).
 - Next: merge NMDA + legacy `-state` trees, features, netopeer2 integration test.

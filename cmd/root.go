@@ -43,6 +43,7 @@ otherwise it is the endpoint itself (host or host:port) and --username and
 	Example: `  yangctl configure olt1
   yangctl schema sync olt1
   yangctl get olt1 /hardware-state/component
+  yangctl shell olt1
   yangctl schema sync 192.0.2.10:832 --username admin --password '…'`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
@@ -96,6 +97,20 @@ func connect(cmd *cobra.Command) (*config.Profile, *nc.Client, error) {
 		}
 	}
 	return p, c, nil
+}
+
+// withClient runs f with a NETCONF session: the shell's, if one is open,
+// else a new one for this command.
+func withClient(cmd *cobra.Command, f func(context.Context, *nc.Client) error) error {
+	if activeShell != nil {
+		return activeShell.do(cmd.Context(), f)
+	}
+	_, c, err := connect(cmd)
+	if err != nil {
+		return err
+	}
+	defer closeClient(c)
+	return f(cmd.Context(), c)
 }
 
 func closeClient(c *nc.Client) {

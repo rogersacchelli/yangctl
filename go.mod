@@ -3,6 +3,7 @@ module github.com/rogersacchelli/yangctl
 go 1.27.4
 
 require (
+	github.com/chzyer/readline v1.5.1
 	github.com/joho/godotenv v1.5.1
 	github.com/openconfig/goyang v1.6.3
 	github.com/spf13/cobra v1.10.2

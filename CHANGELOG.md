@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `yangctl shell <device>`: an interactive session that keeps one NETCONF
+  session open across commands (`get`, `get-config`, `tree`, `find`,
+  `list`, `cd`, `pwd`, `set`, `exit`), with relative paths, Tab completion
+  of paths and key values, history, and reconnection when the device drops
+  the session. It stops when the device's modules changed since the last
+  `schema sync`.
 - `schema sync` applies `augment` statements written inside `uses` (#11):
   their nodes were missing from the index (e.g. `cert-maps` in
   ietf-netconf-server, `next-hop-address` in IPv4/IPv6 static routes). An

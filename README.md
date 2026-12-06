@@ -3,7 +3,8 @@
 A read-only, schema-driven NETCONF explorer. It learns the YANG schema from the
 device (standard or vendor modules) and caches it for offline browsing and completion.
 
-Release 0.0.4: `configure`, `schema sync|list|tree|find`, `get` and `get-config`.
+Release 0.0.4: `configure`, `schema sync|list|tree|find`, `get` and `get-config`;
+since then, `shell`.
 Read only: yangctl never edits configuration.
 
 ## Install
@@ -187,6 +188,35 @@ keys; on a list they are also the table columns. `--timeout` (default 30s;
 5 minutes for RPCs in `schema sync`, as some modules are megabytes) bounds
 connecting and each RPC. Device errors show the error tag, message,
 path, bad element and app tag.
+
+## Interactive shell
+
+```sh
+yangctl shell olt1
+```
+
+```
+olt1> cd /hardware-state/component
+olt1 /hardware-state/component> get . class state/oper-state --where class=lt
+olt1 /hardware-state/component> get [name=Board-1]
+olt1 /hardware-state/component> set output json
+olt1 /hardware-state/component> exit
+```
+
+One NETCONF session for many commands: `get`, `get-config`, `tree`, `find`
+and `list` (as on the command line, without the device), plus `cd`, `pwd`,
+`set` (`output`, `show-rpc`, `timeout`) and `exit` (or Ctrl-D). Paths not
+starting with `/` are relative to the current one (`..` goes up,
+`[key=value]` picks an entry of the current list), and `get`/`tree` default
+to it. Tab completes commands, flags, paths and list key values; history is
+kept in `~/.yangctl/history`. Ctrl-C clears the line, or interrupts a
+running command (the session is then reopened). If the device drops the
+session, the next command reconnects.
+
+The shell does not sync. On connecting it compares the device's module set
+(the yang-library `content-id`, or the module list) with the last
+`schema sync`, and stops if they differ: run `yangctl schema sync olt1`
+first.
 
 ## Known limitations (0.0.1)
 
