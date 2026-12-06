@@ -8,9 +8,16 @@ jobs:
   goreleaser:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      # actions/checkout cannot fetch from a SHA-256 repository: check out by hand,
+      # with full history and tags for GoReleaser's changelog.
+      - name: checkout (sha256)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch -q --tags origin "+refs/heads/*:refs/remotes/origin/*"
+          git checkout -q "${{ github.sha }}"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
