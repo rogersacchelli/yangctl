@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Completion of list keys: `get` and `get-config` remember the key values in
+  their replies, per device, and Tab inside `[key=` offers them.
+- bash: paths with `[key=value]` complete whether typed plain, with `\[`, or
+  inside quotes (before, a single match was inserted after the `=`, and a
+  quoted path completed nothing).
+
 ## v0.0.3 — 2026-12-06
 
 - Release archives include `THIRD_PARTY_NOTICES.md`: the licenses (and NOTICE
