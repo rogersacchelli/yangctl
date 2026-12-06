@@ -178,7 +178,8 @@ yangctl get olt1 /hardware-state/component class serial-num state/oper-state  # 
 `ietf-netconf-nmda`, else `<get>`; legacy `*-state` trees always use `<get>`
 (`--rpc` overrides). `-o tree|table|json|xml`, `--with-defaults report-all`,
 `--show-rpc` to see the exchange. `--where` filters list entries client-side
-(glob; `class=lt` also matches `vnd-hwi:lt`).
+(glob; `class=lt` also matches `vnd-hwi:lt`). In tables, a set `empty` leaf
+(or presence container) shows `yes`, and `-` means the entry has no value.
 
 Leaves after the path (relative, e.g. `state/oper-state`) become selection
 nodes in the subtree filter, so the device returns only those plus the list

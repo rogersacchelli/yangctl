@@ -11,6 +11,9 @@
   once per deviation, with its line, the target path and both values (#12).
   When both name the same identity, one with a prefix and one without, the
   default is deleted.
+- Tables show `yes` for a set leaf of type `empty` (and a presence container
+  named as a column) instead of `-`, and such leaves now appear in the
+  default columns. `--where shutdown=yes` matches them.
 
 ## v0.0.4 — 2026-12-06
 
