@@ -43,7 +43,7 @@ func index(t *testing.T) *schema.Index {
 }
 
 const reply = `<hardware-state xmlns="urn:hw">
-  <component><name>Board-LT2</name><class xmlns:nokia-hwi="urn:n">nokia-hwi:lt</class><parent>Slot-Lt-2</parent>
+  <component><name>Board-1</name><class xmlns:vnd-hwi="urn:n">vnd-hwi:lt</class><parent>Slot-1</parent>
     <is-fru>true</is-fru><parent-rel-pos>1</parent-rel-pos>
     <state><oper-state>enabled</oper-state></state><mac xmlns="urn:ext">00:19</mac></component>
   <component><name>Board-Fan.TEMP1</name><class>ianahw:sensor</class><parent>Board-Fan</parent>
@@ -83,9 +83,9 @@ func TestFilterSelections(t *testing.T) {
 	}
 
 	// With a key predicate the key is a content match, not a selection.
-	chain, segs, _ = ix.ResolvePath("/hardware-state/component[name=LT2]")
+	chain, segs, _ = ix.ResolvePath("/hardware-state/component[name=B1]")
 	got = Filter(chain, segs, sel("state/oper-state"), sel("class"))
-	want = `<hardware-state xmlns="urn:hw"><component><name>LT2</name><state><oper-state/></state><class/></component></hardware-state>`
+	want = `<hardware-state xmlns="urn:hw"><component><name>B1</name><state><oper-state/></state><class/></component></hardware-state>`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -124,12 +124,12 @@ func TestTableAndWhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "NAME") || !strings.Contains(lines[1], "nokia-hwi:lt") {
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "NAME") || !strings.Contains(lines[1], "vnd-hwi:lt") {
 		t.Errorf("table:\n%s", b.String())
 	}
 	b.Reset()
 	_ = WriteTable(&b, entries, []string{"name", "state/oper-state", "nope"})
-	if !strings.Contains(b.String(), "Board-LT2  enabled           -") {
+	if !strings.Contains(b.String(), "Board-1  enabled           -") {
 		t.Errorf("columns:\n%s", b.String())
 	}
 }
@@ -148,7 +148,7 @@ func TestJSONAndTree(t *testing.T) {
 	}
 	b.Reset()
 	WriteTree(&b, elems)
-	if !strings.Contains(b.String(), "  component[name=Board-LT2]\n") {
+	if !strings.Contains(b.String(), "  component[name=Board-1]\n") {
 		t.Errorf("tree:\n%s", b.String())
 	}
 }

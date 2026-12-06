@@ -21,9 +21,9 @@ GoReleaser (`goreleaser release --snapshot --clean` locally).
 ## Quick start
 
 ```sh
-yangctl configure fx          # asks for host, port, username, password
-yangctl schema sync fx        # learn the device's schema
-yangctl get fx /hardware-state/component name class state/oper-state
+yangctl configure olt1          # asks for host, port, username, password
+yangctl schema sync olt1        # learn the device's schema
+yangctl get olt1 /hardware-state/component name class state/oper-state
 ```
 
 ## Devices and credentials
@@ -47,13 +47,13 @@ yangctl would resolve it, with passwords shown only as set or not set.
 
 ```yaml
 profiles:
-  fx:
+  olt1:
     host: 192.0.2.10
     port: 832          # default 830
     username: admin
     # key-file: ~/.ssh/id_ed25519
-    # models: ~/yang/fx   # fallback for devices without <get-schema>
-  fx.ihub:
+    # models: ~/yang/olt1   # fallback for devices without <get-schema>
+  olt1-hub:
     host: 192.0.2.10
     port: 831
     username: admin
@@ -63,7 +63,7 @@ profiles:
 `~/.yangctl/credentials` (mode 0600), keyed by device name, which may be an IP:
 
 ```yaml
-fx:
+olt1:
   password: secret
 "192.0.2.20":
   username: ops
@@ -71,7 +71,7 @@ fx:
 ```
 
 ```sh
-yangctl schema sync fx
+yangctl schema sync olt1
 yangctl get 192.0.2.20 /interfaces-state/interface
 yangctl schema sync 192.0.2.30:830 --username admin --password '...'   # ad hoc
 ```
@@ -88,9 +88,9 @@ Host keys are trusted on first use and pinned in `~/.yangctl/known_hosts`.
 ## schema sync
 
 ```sh
-yangctl schema sync fx            # yang-library → get-schema → cache → index
-yangctl schema sync fx --force    # re-download everything, rebuild the index
-yangctl schema sync fx --models ./yang   # use local files where get-schema is missing/fails
+yangctl schema sync olt1            # yang-library → get-schema → cache → index
+yangctl schema sync olt1 --force    # re-download everything, rebuild the index
+yangctl schema sync olt1 --models ./yang   # use local files where get-schema is missing/fails
 ```
 
 1. Reads the module list from `ietf-yang-library` (RFC 8525), then legacy
@@ -109,13 +109,13 @@ yangctl schema sync fx --models ./yang   # use local files where get-schema is m
 These read the cache from the last sync and never contact the device.
 
 ```sh
-yangctl schema list fx                    # modules: revision, implement/import, deviated by
-yangctl schema list fx hardware --deviated
-yangctl schema tree fx -d 1               # top-level nodes, grouped by module
-yangctl schema tree fx /hardware-state/component --state
-yangctl schema find fx serial             # paths whose node name contains "serial"
-yangctl schema find fx 'oper-stat*' --state
-yangctl schema find fx '/interfaces-state/*/oper-status'
+yangctl schema list olt1                    # modules: revision, implement/import, deviated by
+yangctl schema list olt1 hardware --deviated
+yangctl schema tree olt1 -d 1               # top-level nodes, grouped by module
+yangctl schema tree olt1 /hardware-state/component --state
+yangctl schema find olt1 serial             # paths whose node name contains "serial"
+yangctl schema find olt1 'oper-stat*' --state
+yangctl schema find olt1 '/interfaces-state/*/oper-status'
 ```
 
 The tree is pyang style: `rw`/`ro` for config/state, `*` lists and leaf-lists
@@ -129,21 +129,21 @@ Shell completion of devices (from the config files) and paths (from the cache):
 ## Reading data
 
 ```sh
-yangctl get fx /hardware-state/component                       # list → table
-yangctl get fx /hardware-state/component \
+yangctl get olt1 /hardware-state/component                       # list → table
+yangctl get olt1 /hardware-state/component \
     -c name,class,parent,model-name,serial-num,state/oper-state \
     --where 'parent=Slot-*' --where state/oper-state=enabled  # active boards
-yangctl get fx '/hardware-state/component[name=Board-LT2]'     # one entry → tree
-yangctl get fx '/hardware-state/component[class=nokia-hwi:lt]' # server-side content match
-yangctl get-config fx /hardware/component -c name,class,parent
-yangctl get fx /hardware-state/component class serial-num state/oper-state  # only these leaves
+yangctl get olt1 '/hardware-state/component[name=Board-1]'     # one entry → tree
+yangctl get olt1 '/hardware-state/component[class=vnd-hwi:lt]' # server-side content match
+yangctl get-config olt1 /hardware/component -c name,class,parent
+yangctl get olt1 /hardware-state/component class serial-num state/oper-state  # only these leaves
 ```
 
 `get` uses `<get-data>` on `ds:operational` when the device has
 `ietf-netconf-nmda`, else `<get>`; legacy `*-state` trees always use `<get>`
 (`--rpc` overrides). `-o tree|table|json|xml`, `--with-defaults report-all`,
 `--show-rpc` to see the exchange. `--where` filters list entries client-side
-(glob; `class=lt` also matches `nokia-hwi:lt`).
+(glob; `class=lt` also matches `vnd-hwi:lt`).
 
 Leaves after the path (relative, e.g. `state/oper-state`) become selection
 nodes in the subtree filter, so the device returns only those plus the list
@@ -159,17 +159,17 @@ path, bad element and app tag.
 - goyang drops `augment` statements inside `uses` (yangctl warns at sync), so
   their nodes are missing from the index (e.g. ietf-ipv4/ipv6-unicast-routing).
 - Some deviation targets through choice/case or uses-augment nodes are not
-  found (about 25 warnings on a Nokia FX, mostly TLS/certificate subtrees);
+  found (tens of warnings on real devices, mostly TLS/certificate subtrees);
   those deviations are not applied.
 - On NMDA devices that keep state in a legacy `*-state` tree, `get` on the
   NMDA tree returns config only and prints a hint; the two are not merged yet.
 - Shell completion of paths with `[`, `=` or `:` depends on the shell's word
   splitting and may not complete; quote the path.
-- An identity in a content match (`[class=nokia-hwi:lt]`) is sent without an
+- An identity in a content match (`[class=vnd-hwi:lt]`) is sent without an
   `xmlns` for its prefix; ConfD accepts this, other servers may not.
-- Some devices (the FX NT) drop the session when RPCs are pipelined; `schema
+- Some devices drop the session when RPCs are pipelined; `schema
   sync` is sequential by default (`--workers`).
-- Some devices (SR OS on the FX IHUB) close the session on the first RPC when
+- Some devices close the session on the first RPC when
   chunked framing (NETCONF 1.1) is negotiated. Set `netconf-base: "1.0"` on the
   device (`yangctl configure <device> --netconf-base 1.0`); yangctl suggests it
   when a 1.1 session dies on its first RPC.

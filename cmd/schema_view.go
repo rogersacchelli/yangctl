@@ -54,11 +54,11 @@ augmentations and deviations applied:
   pfx:name  node added by another module (augment)
 
 Paths are prefix-free, e.g. /hardware/component. Key predicates are
-accepted and ignored: /hardware/component[name=Board-LT2]/state.
+accepted and ignored: /hardware/component[name=Board-1]/state.
 Use module:name to pick between same-named nodes from different modules.`,
-	Example: `  yangctl schema tree fx                       # everything
-  yangctl schema tree fx -d 1                  # top-level nodes only
-  yangctl schema tree fx /hardware-state/component --state`,
+	Example: `  yangctl schema tree olt1                       # everything
+  yangctl schema tree olt1 -d 1                  # top-level nodes only
+  yangctl schema tree olt1 /hardware-state/component --state`,
 	Args:              cobra.MaximumNArgs(1),
 	ValidArgsFunction: completeSchemaPath,
 	RunE:              runSchemaTree,
@@ -73,9 +73,9 @@ as [key] hints.
 The pattern is matched case-insensitively against node names: as a substring,
 or as a glob if it contains * ? or [. A pattern containing / is matched
 against the whole path instead (e.g. 'hardware*/serial-num').`,
-	Example: `  yangctl schema find fx serial
-  yangctl schema find fx 'oper-stat*' --state
-  yangctl schema find fx '/interfaces-state/*/oper-status'`,
+	Example: `  yangctl schema find olt1 serial
+  yangctl schema find olt1 'oper-stat*' --state
+  yangctl schema find olt1 '/interfaces-state/*/oper-status'`,
 	Args: cobra.ExactArgs(1),
 	RunE: runSchemaFind,
 }

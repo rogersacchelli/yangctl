@@ -17,7 +17,7 @@ type Segment struct {
 type KeyValue struct{ Name, Value string }
 
 // ParsePath parses a prefix-free path such as
-// /hardware/component[name=Board-LT2]/state. Prefixes (module name or
+// /hardware/component[name=Board-1]/state. Prefixes (module name or
 // module prefix) are allowed to disambiguate: /ietf-hardware:hardware.
 // Key values may be quoted: [name='a/b'].
 func ParsePath(p string) ([]Segment, error) {

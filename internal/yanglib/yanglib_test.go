@@ -11,8 +11,8 @@ func TestParseYangLibrary(t *testing.T) {
     <module><name>ietf-hardware</name><revision>2018-03-13</revision>
       <namespace>urn:ietf:params:xml:ns:yang:ietf-hardware</namespace>
       <feature>entity-mib</feature>
-      <deviation>nokia-ietf-hardware-common-dev</deviation></module>
-    <module><name>nokia-ietf-hardware-common-dev</name><revision>2026-02-14</revision>
+      <deviation>oem-ietf-hardware-dev</deviation></module>
+    <module><name>oem-ietf-hardware-dev</name><revision>2026-02-14</revision>
       <namespace>urn:x</namespace></module>
     <module><name>vendor</name><namespace>urn:v</namespace>
       <submodule><name>vendor-sub</name></submodule></module>
@@ -32,7 +32,7 @@ func TestParseYangLibrary(t *testing.T) {
 		t.Fatalf("got %+v", lib)
 	}
 	hw := lib.Modules[0]
-	if hw.Name != "ietf-hardware" || !hw.Implemented || hw.Deviations[0] != "nokia-ietf-hardware-common-dev" || hw.Features[0] != "entity-mib" {
+	if hw.Name != "ietf-hardware" || !hw.Implemented || hw.Deviations[0] != "oem-ietf-hardware-dev" || hw.Features[0] != "entity-mib" {
 		t.Errorf("hardware: %+v", hw)
 	}
 	inet := lib.Modules[1]
@@ -90,7 +90,7 @@ func TestValidName(t *testing.T) {
 			t.Errorf("%q should be invalid", bad)
 		}
 	}
-	if !ValidName("nokia-ietf-hardware-common-dev") {
+	if !ValidName("oem-ietf-hardware-dev") {
 		t.Error("valid name rejected")
 	}
 }

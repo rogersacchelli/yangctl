@@ -13,18 +13,18 @@ profiles:
   lab:  # the lab box
     host: 192.0.2.1
     username: admin
-  fx:
+  olt1:
     host: 1.1.1.1
 `, `lab:
   password: keep-me
 `)
 	pw := "no" // YAML would read a plain no as a boolean
-	cfgPath, credsPath, err := Save("fx", Settings{Host: "10.18.76.145", Port: 832, Username: "admin", Password: &pw})
+	cfgPath, credsPath, err := Save("olt1", Settings{Host: "192.0.2.10", Port: 832, Username: "admin", Password: &pw})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ := os.ReadFile(cfgPath)
-	for _, want := range []string{"# my devices", "# the lab box", "host: 10.18.76.145", "port: 832"} {
+	for _, want := range []string{"# my devices", "# the lab box", "host: 192.0.2.10", "port: 832"} {
 		if !strings.Contains(string(cfg), want) {
 			t.Errorf("config lost %q:\n%s", want, cfg)
 		}
@@ -33,9 +33,9 @@ profiles:
 		t.Errorf("credentials mode %o", st.Mode().Perm())
 	}
 
-	p, err := Resolve("fx", flags())
+	p, err := Resolve("olt1", flags())
 	if err != nil || p.Password != "no" || p.Port != 832 || p.Username != "admin" {
-		t.Fatalf("fx after save: %+v %v", p, err)
+		t.Fatalf("olt1 after save: %+v %v", p, err)
 	}
 	if p, err := Resolve("lab", flags()); err != nil || p.Password != "keep-me" {
 		t.Errorf("lab changed: %+v %v", p, err)
@@ -49,21 +49,21 @@ profiles:
 	if p, err := Resolve("10.0.0.9", flags()); err != nil || p.Host != "10.0.0.9" || p.Username != "ops" {
 		t.Errorf("ip device: %+v %v", p, err)
 	}
-	if _, _, err := Save("fx", Settings{Host: "10.18.76.145", Username: "admin"}); err != nil {
+	if _, _, err := Save("olt1", Settings{Host: "192.0.2.10", Username: "admin"}); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := Resolve("fx", flags()); p.Port != 830 || p.Password != "no" {
+	if p, _ := Resolve("olt1", flags()); p.Port != 830 || p.Password != "no" {
 		t.Errorf("port should fall back to 830 and the password stay: %+v", p)
 	}
 
 	// netconf-base is written so that it reads back as the string "1.0".
-	if _, _, err := Save("fx", Settings{Host: "10.18.76.145", Username: "admin", NetconfBase: "1.0"}); err != nil {
+	if _, _, err := Save("olt1", Settings{Host: "192.0.2.10", Username: "admin", NetconfBase: "1.0"}); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := Resolve("fx", flags()); err != nil || p.NetconfBase != "1.0" {
+	if p, err := Resolve("olt1", flags()); err != nil || p.NetconfBase != "1.0" {
 		t.Errorf("netconf-base after save: %+v %v", p, err)
 	}
-	if s, _, _, _ := Stored("fx"); s.NetconfBase != "1.0" {
+	if s, _, _, _ := Stored("olt1"); s.NetconfBase != "1.0" {
 		t.Errorf("Stored: %+v", s)
 	}
 }

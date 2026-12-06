@@ -79,7 +79,7 @@ func Dial(ctx context.Context, p *config.Profile) (*Client, error) {
 	opts := []netconf.SessionOption{netconf.WithLogger(slog.New(slog.DiscardHandler))}
 	if p.NetconfBase == "1.0" {
 		// Advertise base:1.0 only: end-of-message framing instead of
-		// chunked. Some devices (SR OS on the FX IHUB) drop the session on
+		// chunked. Some devices drop the session on
 		// the first chunked RPC.
 		opts = append(opts, netconf.WithCapability(netconf.CapNetConf10))
 	}

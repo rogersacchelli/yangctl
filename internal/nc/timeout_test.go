@@ -18,7 +18,7 @@ import (
 
 // stallServer is a NETCONF-over-SSH server that sends its hello and then
 // never answers an RPC. With partial=true it speaks base:1.1 (chunked
-// framing, as the FX NT does) and sends part of a chunk, then stalls: the
+// framing, as many devices do) and sends part of a chunk, then stalls: the
 // reply has started, so only closing the transport unblocks the reader.
 func stallServer(t *testing.T, partial bool, sent chan<- struct{}) string {
 	t.Helper()

@@ -22,8 +22,8 @@ var getOpts struct {
 const getLong = `Paths are prefix-free schema paths; yangctl adds the namespaces:
 
   /hardware-state/component                      every component
-  /hardware-state/component[name=Board-LT2]      one entry (key)
-  /hardware-state/component[class=nokia-hwi:lt]  content match on a leaf
+  /hardware-state/component[name=Board-1]      one entry (key)
+  /hardware-state/component[class=vnd-hwi:lt]  content match on a leaf
 
 Leaves after the path (relative paths such as class or state/oper-state)
 ask the device for only those nodes, plus the list keys; on a list they are
@@ -48,11 +48,11 @@ Uses <get-data> on the operational datastore when the device supports NMDA
 always use <get>. --rpc forces one.
 
 ` + getLong,
-	Example: `  yangctl get fx /hardware-state/component
-  yangctl get fx /hardware-state/component class parent state/oper-state
-  yangctl get fx /hardware-state/component -c name,class,model-name,state/oper-state
-  yangctl get fx /interfaces-state/interface --where oper-status=up
-  yangctl get fx /hardware-state/component[name=Board-LT2] -o json`,
+	Example: `  yangctl get olt1 /hardware-state/component
+  yangctl get olt1 /hardware-state/component class parent state/oper-state
+  yangctl get olt1 /hardware-state/component -c name,class,model-name,state/oper-state
+  yangctl get olt1 /interfaces-state/interface --where oper-status=up
+  yangctl get olt1 /hardware-state/component[name=Board-1] -o json`,
 	Args:              cobra.MinimumNArgs(1),
 	ValidArgsFunction: completeGetArgs,
 	RunE:              func(cmd *cobra.Command, args []string) error { return runGet(cmd, args[0], args[1:], false) },
@@ -64,8 +64,8 @@ var getConfigCmd = &cobra.Command{
 	Long: `Reads configuration at a schema path with <get-config> on running.
 
 ` + getLong,
-	Example: `  yangctl get-config fx /hardware/component
-  yangctl get-config fx /interfaces/interface -c name,type,enabled`,
+	Example: `  yangctl get-config olt1 /hardware/component
+  yangctl get-config olt1 /interfaces/interface -c name,type,enabled`,
 	Args:              cobra.MinimumNArgs(1),
 	ValidArgsFunction: completeGetArgs,
 	RunE:              func(cmd *cobra.Command, args []string) error { return runGet(cmd, args[0], args[1:], true) },

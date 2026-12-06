@@ -44,8 +44,8 @@ func flags(args ...string) *pflag.FlagSet {
 
 const cfg = `
 profiles:
-  fx:
-    host: 10.18.76.145
+  olt1:
+    host: 192.0.2.10
     port: 832
     username: admin
   nopass:
@@ -56,7 +56,7 @@ profiles:
 `
 
 const creds = `
-fx:
+olt1:
   password: secret
 nouser:
   password: x
@@ -68,21 +68,21 @@ nouser:
 func TestResolve(t *testing.T) {
 	setup(t, cfg, creds)
 
-	p, err := Resolve("fx", flags())
+	p, err := Resolve("olt1", flags())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Addr() != "10.18.76.145:832" || p.Username != "admin" || p.Password != "secret" {
-		t.Errorf("fx: %+v", p)
+	if p.Addr() != "192.0.2.10:832" || p.Username != "admin" || p.Password != "secret" {
+		t.Errorf("olt1: %+v", p)
 	}
 
 	// Flags beat env beat files.
 	t.Setenv("YANGCTL_USERNAME", "envuser")
-	p, _ = Resolve("fx", flags())
+	p, _ = Resolve("olt1", flags())
 	if p.Username != "envuser" {
 		t.Errorf("env should beat file: %q", p.Username)
 	}
-	p, _ = Resolve("fx", flags("--username", "flaguser", "--port", "830"))
+	p, _ = Resolve("olt1", flags("--username", "flaguser", "--port", "830"))
 	if p.Username != "flaguser" || p.Port != 830 {
 		t.Errorf("flags should win: %+v", p)
 	}
@@ -129,7 +129,7 @@ func TestResolveErrors(t *testing.T) {
 
 func TestDevices(t *testing.T) {
 	setup(t, cfg, creds)
-	if got := strings.Join(Devices(), " "); got != "10.0.0.9 fx nopass nouser" {
+	if got := strings.Join(Devices(), " "); got != "10.0.0.9 nopass nouser olt1" {
 		t.Errorf("devices: %s", got)
 	}
 }
@@ -137,7 +137,7 @@ func TestDevices(t *testing.T) {
 func TestNetconfBaseAndTimeout(t *testing.T) {
 	setup(t, `
 profiles:
-  ihub:
+  hub:
     host: 192.0.2.1
     username: admin
     netconf-base: 1.0
@@ -145,12 +145,12 @@ profiles:
     host: 192.0.2.1
     username: admin
 `, `
-ihub: {password: x}
+hub: {password: x}
 nt: {password: x}
 `)
-	p, err := Resolve("ihub", flags())
+	p, err := Resolve("hub", flags())
 	if err != nil || p.NetconfBase != "1.0" {
-		t.Fatalf("ihub: %+v %v", p, err)
+		t.Fatalf("hub: %+v %v", p, err)
 	}
 	if p.Timeout != 0 || p.TimeoutOr(DefaultTimeout) != DefaultTimeout {
 		t.Errorf("unset timeout: %v", p.Timeout)
@@ -166,7 +166,7 @@ nt: {password: x}
 		t.Errorf("env: %q", p.NetconfBase)
 	}
 	t.Setenv("YANGCTL_NETCONF_BASE", "1.1")
-	if p, _ := Resolve("ihub", flags()); p.NetconfBase != "" {
+	if p, _ := Resolve("hub", flags()); p.NetconfBase != "" {
 		t.Errorf("1.1 means negotiate: %q", p.NetconfBase)
 	}
 	if _, err := Resolve("nt", flags("--netconf-base", "2")); err == nil || !strings.Contains(err.Error(), "netconf-base") {

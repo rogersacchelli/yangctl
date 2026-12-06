@@ -4,6 +4,7 @@ before:
   hooks:
     - go mod tidy
     - go test ./...
+    - sh scripts/third-party-notices.sh
 builds:
   - env: [CGO_ENABLED=0]
     goos: [linux, darwin, windows]
@@ -16,7 +17,7 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    files: [LICENSE, README.md, CHANGELOG.md]
+    files: [LICENSE, THIRD_PARTY_NOTICES.md, README.md, CHANGELOG.md]
 checksum:
   name_template: checksums.txt
 changelog:

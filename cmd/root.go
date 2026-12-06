@@ -40,10 +40,10 @@ var rootCmd = &cobra.Command{
 entry in ~/.yangctl/credentials (add one with yangctl configure <device>);
 otherwise it is the endpoint itself (host or host:port) and --username and
 --password (or --key-file) are required.`,
-	Example: `  yangctl configure fx
-  yangctl schema sync fx
-  yangctl get fx /hardware-state/component
-  yangctl schema sync 10.18.76.145:832 --username admin --password '…'`,
+	Example: `  yangctl configure olt1
+  yangctl schema sync olt1
+  yangctl get olt1 /hardware-state/component
+  yangctl schema sync 192.0.2.10:832 --username admin --password '…'`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 }

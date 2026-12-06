@@ -32,8 +32,8 @@ it, "-" clears an optional one, and the password is not echoed. Values given
 as flags are not asked for, so it also works in scripts:
 
   yangctl configure lab --host 192.0.2.10 --username admin --password '…'
-  yangctl configure fx.ihub --netconf-base 1.0   # SR OS IHUB`,
-	Example: `  yangctl configure fx
+  yangctl configure olt1-hub --netconf-base 1.0   # device that drops chunked sessions`,
+	Example: `  yangctl configure olt1
   yangctl configure list`,
 	Args:        cobra.NoArgs,
 	Annotations: map[string]string{deviceAnnotation: deviceUnchecked},
