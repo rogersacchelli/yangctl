@@ -126,7 +126,7 @@ func mapping(m *yaml.Node, key string, create bool) *yaml.Node {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {
 			v := m.Content[i+1]
-			if v.Kind != yaml.MappingNode { // e.g. "fx:" with no value
+			if v.Kind != yaml.MappingNode { // e.g. "olt1:" with no value
 				*v = yaml.Node{Kind: yaml.MappingNode}
 			}
 			return v

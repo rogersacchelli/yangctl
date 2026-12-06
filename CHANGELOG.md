@@ -1,13 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Release archives include `THIRD_PARTY_NOTICES.md`: the licenses (and NOTICE
+  files) of Go and every module compiled into yangctl, as their licenses require.
+- Examples, help text and tests use neutral names (`olt1`, `192.0.2.10`).
+
 ## v0.0.2 — 2026-12-06
 
 - `netconf-base` device setting (`--netconf-base`, `YANGCTL_NETCONF_BASE`,
   `configure --netconf-base 1.0`): advertise only NETCONF base:1.0, for devices
-  such as SR OS on the FX IHUB that close chunked (1.1) sessions on the first RPC.
+  that close chunked (1.1) sessions on the first RPC.
   The error for such a session now suggests it; `configure list` shows it.
-- `schema sync`: RPCs default to a 5 minute timeout (SR OS `nokia-state` is
-  2 MB); stops at the first lost session instead of sending every remaining
+- `schema sync`: RPCs default to a 5 minute timeout (some vendor modules
+  are megabytes); stops at the first lost session instead of sending every remaining
   request into it, keeps what was downloaded and saves no partial manifest or
   index. The yang-library fallbacks also stop on a lost session.
 - `--show-rpc` prints the server's hello (session id and capabilities).

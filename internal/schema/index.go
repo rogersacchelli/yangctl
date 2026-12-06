@@ -2,7 +2,7 @@
 //
 // The index is the device's data tree after augments and deviations, with
 // choice/case flattened away, so paths are the prefix-free data paths users
-// type, e.g. /hardware/component[name=Board-LT2]/class.
+// type, e.g. /hardware/component[name=Board-1]/class.
 package schema
 
 import (
@@ -46,7 +46,7 @@ type Node struct {
 	Kind        Kind
 	Config      bool
 	Keys        []string // lists only
-	Type        string   // leaf / leaf-list type name, e.g. "string", "nokia-hwi:board-class"
+	Type        string   // leaf / leaf-list type name, e.g. "string", "vnd-hwi:board-class"
 	BaseType    string   // resolved built-in type, e.g. "identityref"
 	Units       string
 	Default     []string

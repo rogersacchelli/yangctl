@@ -17,7 +17,7 @@ import (
 )
 
 // closingServer offers base:1.0 and 1.1 and closes the channel when the
-// first RPC arrives, as the SR OS IHUB does with chunked framing. It sends
+// first RPC arrives, as some devices do with chunked framing. It sends
 // the client's hello on hellos so the test can see what was advertised.
 func closingServer(t *testing.T, hellos chan<- string) string {
 	t.Helper()

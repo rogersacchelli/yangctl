@@ -7,14 +7,14 @@ import (
 )
 
 func TestParsePath(t *testing.T) {
-	segs, err := ParsePath(`/hardware/component[name='Board/LT2'][x = y]/ietf-hardware:state/`)
+	segs, err := ParsePath(`/hardware/component[name='Board/1'][x = y]/ietf-hardware:state/`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(segs) != 3 {
 		t.Fatalf("%+v", segs)
 	}
-	if k := segs[1].Keys; len(k) != 2 || k[0] != (KeyValue{"name", "Board/LT2"}) || k[1] != (KeyValue{"x", "y"}) {
+	if k := segs[1].Keys; len(k) != 2 || k[0] != (KeyValue{"name", "Board/1"}) || k[1] != (KeyValue{"x", "y"}) {
 		t.Errorf("keys: %+v", k)
 	}
 	if segs[2].Prefix != "ietf-hardware" || segs[2].Name != "state" {

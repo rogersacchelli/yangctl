@@ -49,7 +49,7 @@ func init() {
 	f := schemaSyncCmd.Flags()
 	f.BoolVar(&syncOpts.force, "force", false, "re-download all modules and rebuild the index")
 	f.String(config.KeyModels, "", "directory of .yang files for devices without get-schema")
-	f.IntVar(&syncOpts.workers, "workers", 1, "concurrent get-schema requests (the Nokia FX NT drops the session above 1)")
+	f.IntVar(&syncOpts.workers, "workers", 1, "concurrent get-schema requests (some devices drop the session above 1)")
 	f.BoolVarP(&syncOpts.verbose, "verbose", "v", false, "list every warning")
 	schemaCmd.AddCommand(schemaSyncCmd)
 	rootCmd.AddCommand(schemaCmd)
@@ -68,7 +68,7 @@ func runSchemaSync(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	defer closeClient(c)
-	// Modules can be large (SR OS nokia-state is 2 MB and takes over 30s),
+	// Modules can be large (some vendor modules are megabytes and take over 30s),
 	// so RPCs in a sync get a longer default than other commands.
 	c.Timeout = p.TimeoutOr(syncRPCTimeout)
 	ctx := cmd.Context()

@@ -4,3 +4,8 @@
 # Vendor YANG modules are never committed (some are under NDA).
 *.yang
 !testdata/public/**/*.yang
+
+# Local notes about real devices (vendor/lab data stays out of git)
+CLAUDE.local.md
+# Generated at release time
+THIRD_PARTY_NOTICES.md

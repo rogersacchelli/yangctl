@@ -36,7 +36,7 @@ func checkCond(c Cond) (Cond, error) {
 
 // Matches reports whether an entry satisfies the condition. A glob without
 // a prefix also matches identity values by their local name, so class=lt
-// matches nokia-hwi:lt.
+// matches vnd-hwi:lt.
 func (c Cond) Matches(e *Elem) bool {
 	hit := false
 	for _, v := range e.Lookup(c.Column) {
