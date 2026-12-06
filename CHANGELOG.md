@@ -11,6 +11,8 @@
   request into it, keeps what was downloaded and saves no partial manifest or
   index. The yang-library fallbacks also stop on a lost session.
 - `--show-rpc` prints the server's hello (session id and capabilities).
+- Table columns and `--where` on a list (e.g. a LAG's `port`) use the entries'
+  keys (`1/1/c1/1,1/3/c1/1`) instead of empty text.
 
 ## v0.0.1 — 2026-12-05
 

@@ -108,9 +108,30 @@ func (e *Elem) Lookup(rel string) []string {
 	}
 	var out []string
 	for _, c := range cur {
-		out = append(out, c.Text)
+		out = append(out, c.value())
 	}
 	return out
+}
+
+// value is a leaf's text; a list entry stands for its key values (so a
+// column naming a list, such as a LAG's port, shows 1/1/c1/1,1/3/c1/1);
+// a container has no single value.
+func (e *Elem) value() string {
+	if len(e.Children) == 0 {
+		return e.Text
+	}
+	if e.Node == nil || len(e.Node.Keys) == 0 {
+		return ""
+	}
+	var keys []string
+	for _, k := range e.Node.Keys {
+		for _, c := range e.Children {
+			if c.Name == k {
+				keys = append(keys, c.Text)
+			}
+		}
+	}
+	return strings.Join(keys, " ")
 }
 
 // Entries returns the elements at the end of chain (e.g. every list entry

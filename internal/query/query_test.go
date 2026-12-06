@@ -152,3 +152,27 @@ func TestJSONAndTree(t *testing.T) {
 		t.Errorf("tree:\n%s", b.String())
 	}
 }
+
+func TestLookupListColumn(t *testing.T) {
+	portNode := &schema.Node{Name: "port", Kind: schema.List, Keys: []string{"port-id"}}
+	leaf := func(n, v string) *Elem { return &Elem{Name: n, Text: v} }
+	port := func(id string) *Elem {
+		return &Elem{Name: "port", Text: "\n  ", Node: portNode, Children: []*Elem{leaf("port-id", id), leaf("oper-state", "up")}}
+	}
+	lag := &Elem{Name: "lag", Children: []*Elem{leaf("lag-index", "1"), port("1/1/c1/1"), port("1/3/c1/1"),
+		{Name: "stats", Text: " ", Children: []*Elem{leaf("rx", "1")}}}}
+
+	if got := strings.Join(lag.Lookup("port"), ","); got != "1/1/c1/1,1/3/c1/1" {
+		t.Errorf("list column: %q", got)
+	}
+	if got := strings.Join(lag.Lookup("stats"), ","); got != "" {
+		t.Errorf("container column: %q", got)
+	}
+	if got := strings.Join(lag.Lookup("port/oper-state"), ","); got != "up,up" {
+		t.Errorf("leaf under list: %q", got)
+	}
+	c, _ := ParseWhere("port=1/3/c1/1")
+	if !c.Matches(lag) {
+		t.Error("--where on a list column should match a key")
+	}
+}
