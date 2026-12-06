@@ -207,10 +207,7 @@ func runGet(cmd *cobra.Command, path string, leaves []string, configOnly bool) e
 	case "table":
 		cols := getOpts.columns
 		if len(cols) == 0 && len(selections) > 0 {
-			cols = append([]string{}, target.Keys...)
-			for i, sel := range selections {
-				cols = append(cols, leafColumns(strings.Trim(leaves[i], "/"), sel[len(sel)-1])...)
-			}
+			cols = selectionColumns(target.Keys, leaves, selections)
 		}
 		if len(cols) == 0 {
 			cols = query.DefaultColumns(target, entries)
@@ -288,6 +285,29 @@ func completeGetArgs(cmd *cobra.Command, args []string, toComplete string) ([]st
 		out = append(out, strings.TrimPrefix(c, base+"/"))
 	}
 	return out, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
+}
+
+// selectionColumns is the table for `get <list> leaf...`: the keys, then
+// each leaf's columns, each column once (a leaf may be a key, repeat
+// another, or sit inside a container also asked for).
+func selectionColumns(keys, leaves []string, selections [][]*schema.Node) []string {
+	seen := map[string]bool{}
+	var cols []string
+	add := func(c string) {
+		if !seen[c] {
+			seen[c] = true
+			cols = append(cols, c)
+		}
+	}
+	for _, k := range keys {
+		add(k)
+	}
+	for i, sel := range selections {
+		for _, c := range leafColumns(strings.Trim(leaves[i], "/"), sel[len(sel)-1]) {
+			add(c)
+		}
+	}
+	return cols
 }
 
 // leafColumns turns a selected node into table columns: a leaf is one
