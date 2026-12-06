@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `schema sync` applies `augment` statements written inside `uses` (#11):
+  their nodes were missing from the index (e.g. `cert-maps` in
+  ietf-netconf-server, `next-hop-address` in IPv4/IPv6 static routes). An
+  augment whose target a deviation removed no longer warns. The index is
+  rebuilt on the next sync.
+- A `deviate delete` of a default that doesn't match the target's now warns
+  once per deviation, with its line, the target path and both values (#12).
+  When both name the same identity, one with a prefix and one without, the
+  default is deleted.
+
 ## v0.0.4 — 2026-12-06
 
 - Completion of list keys: `get` and `get-config` remember the key values in

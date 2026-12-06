@@ -20,7 +20,7 @@ import (
 
 // IndexVersion changes whenever the Index layout or build rules change, so
 // old caches are rebuilt.
-const IndexVersion = 3
+const IndexVersion = 4
 
 // Kind of a data node.
 type Kind uint8
@@ -121,6 +121,7 @@ func Build(srcs []Source, fingerprint string) *Index {
 	var ms *yang.Modules
 	for attempt := 0; ; attempt++ {
 		ms = yang.NewModules()
+		ms.ParseOptions.StoreUses = true // for applyUsesAugments
 		var warns []string
 		for _, p := range ps {
 			if excluded[p.Name] {
@@ -154,6 +155,23 @@ func Build(srcs []Source, fingerprint string) *Index {
 				}); err != nil {
 					warns = append(warns, err.Error())
 				}
+			}
+			if err := safe("applying augments inside uses", func() {
+				warns = append(warns, applyUsesAugments(ms, ps, excluded)...)
+			}); err != nil {
+				warns = append(warns, err.Error())
+			}
+			if err := safe("checking deviations", func() {
+				dw, replaced := checkDeleteDefaults(ms)
+				kept := warns[:0]
+				for _, w := range warns {
+					if !strings.Contains(w, goyangDeleteDefault) || !replaced[fileOf(strings.TrimSuffix(strings.Fields(w)[0], ":"))] {
+						kept = append(kept, w)
+					}
+				}
+				warns = append(kept, dw...)
+			}); err != nil {
+				warns = append(warns, err.Error())
 			}
 			ix.Warnings = append(ix.Warnings, warns...)
 			break
