@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/rogersacchelli/yangctl/internal/schema"
+	"github.com/rogersacchelli/yangctl/internal/store"
 )
 
 var (
@@ -393,27 +394,61 @@ func matcher(pattern string) (func(*schema.Node, []*schema.Node) bool, error) {
 // ---- completion ----
 
 // completeSchemaPath completes schema paths from the cached index, one
-// segment at a time.
+// segment at a time, and list keys from values seen in earlier replies.
 func completeSchemaPath(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	if len(args) > 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	_, ix, err := loadIndex(cmd)
+	name, ix, err := loadIndex(cmd)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	return pathCompletions(ix, toComplete), cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
+	return pathCompletions(ix, seenValues(name), unshell(toComplete)), cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
 }
 
-func pathCompletions(ix *schema.Index, toComplete string) []string {
+// unshell undoes the shell quoting of a word being completed, which the
+// shell passes as typed: an opening quote, or backslash escapes such as
+// ip-filter\[filter-name=x\].
+func unshell(s string) string {
+	if s != "" && (s[0] == '\'' || s[0] == '"') {
+		return strings.TrimSuffix(s[1:], s[:1])
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+// seenValues loads the key values remembered for a device; completion
+// works without them.
+func seenValues(name string) store.Values {
+	st, err := openStore()
+	if err != nil {
+		return nil
+	}
+	v, _ := st.LoadValues(name)
+	return v
+}
+
+// pathCompletions completes the last segment of a schema path. Inside a
+// key predicate it completes the key name, then the values seen for it.
+func pathCompletions(ix *schema.Index, values store.Values, toComplete string) []string {
 	if !strings.HasPrefix(toComplete, "/") {
 		toComplete = "/" + toComplete
 	}
 	i := strings.LastIndexByte(toComplete, '/')
 	parent, partial := toComplete[:i], toComplete[i+1:]
-	// Don't complete inside a key predicate.
-	if strings.Count(partial, "[") > strings.Count(partial, "]") {
-		return nil
+	// A '/' inside an open predicate is part of a key value.
+	for strings.Count(parent, "[") > strings.Count(parent, "]") {
+		j := strings.LastIndexByte(parent, '/')
+		if j < 0 {
+			return nil
+		}
+		parent, partial = toComplete[:j], toComplete[j+1:]
 	}
 	children := ix.Roots
 	if parent != "" {
@@ -422,6 +457,9 @@ func pathCompletions(ix *schema.Index, toComplete string) []string {
 			return nil
 		}
 		children = chain[len(chain)-1].Children
+	}
+	if strings.Count(partial, "[") > strings.Count(partial, "]") {
+		return predicateCompletions(ix, values, parent, children, partial)
 	}
 	seen := map[string]bool{}
 	var out []string
@@ -438,4 +476,64 @@ func pathCompletions(ix *schema.Index, toComplete string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// predicateCompletions completes an open predicate in partial, which is
+// a list name followed by predicates, the last one unfinished:
+// component[ → component[name=, component[name=B → component[name=Board-1].
+func predicateCompletions(ix *schema.Index, values store.Values, parent string, children []*schema.Node, partial string) []string {
+	open := strings.LastIndexByte(partial, '[')
+	done, inside := partial[:open], partial[open+1:]
+	name, _, _ := strings.Cut(done, "[")
+	if _, n, ok := strings.Cut(name, ":"); ok {
+		name = n
+	}
+	var list *schema.Node
+	for _, c := range children {
+		if c.Name == name && c.Kind == schema.List {
+			list = c
+		}
+	}
+	if list == nil {
+		return nil
+	}
+	prefix := parent + "/" + done + "["
+	var out []string
+	key, typed, hasEq := strings.Cut(inside, "=")
+	if !hasEq {
+		for _, k := range list.Keys {
+			if strings.HasPrefix(k, strings.TrimSpace(inside)) && !strings.Contains(done, "["+k+"=") {
+				out = append(out, prefix+k+"=")
+			}
+		}
+		return out
+	}
+	base := "/" + list.Name
+	if parent != "" {
+		chain, err := ix.Resolve(parent)
+		if err != nil {
+			return nil
+		}
+		base = schema.FormatPath(chain, false) + base
+	}
+	typed = strings.TrimLeft(typed, " '\"")
+	key = strings.TrimSpace(key)
+	for _, v := range values[base+"/"+key] {
+		if strings.HasPrefix(v, typed) {
+			out = append(out, prefix+key+"="+quoteKey(v)+"]")
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// quoteKey quotes a key value when the path parser needs it to.
+func quoteKey(v string) string {
+	if !strings.ContainsAny(v, "]'\"") && strings.TrimSpace(v) == v {
+		return v
+	}
+	if strings.Contains(v, "'") {
+		return `"` + v + `"`
+	}
+	return "'" + v + "'"
 }

@@ -185,6 +185,7 @@ func runGet(cmd *cobra.Command, path string, leaves []string, configOnly bool) e
 	if err != nil {
 		return fmt.Errorf("parsing reply: %w", err)
 	}
+	rememberKeys(name, elems)
 	entries, parents := query.Entries(elems, chain)
 	elems, entries = query.Apply(elems, entries, parents, conds)
 
@@ -275,13 +276,13 @@ func completeGetArgs(cmd *cobra.Command, args []string, toComplete string) ([]st
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	chain, err := ix.Resolve(args[0])
+	chain, err := ix.Resolve(unshell(args[0]))
 	if err != nil || len(chain) == 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 	base := schema.FormatPath(chain, false)
 	var out []string
-	for _, c := range pathCompletions(ix, base+"/"+strings.TrimPrefix(toComplete, "/")) {
+	for _, c := range pathCompletions(ix, nil, base+"/"+strings.TrimPrefix(unshell(toComplete), "/")) {
 		out = append(out, strings.TrimPrefix(c, base+"/"))
 	}
 	return out, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
@@ -323,4 +324,12 @@ func leafColumns(rel string, n *schema.Node) []string {
 		}
 	}
 	return cols
+}
+
+// rememberKeys keeps the list keys of a reply for completion; a failure
+// only costs completions, so it is not reported.
+func rememberKeys(name string, elems []*query.Elem) {
+	if st, err := openStore(); err == nil {
+		_ = st.AddValues(name, query.KeyValues(elems))
+	}
 }

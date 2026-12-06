@@ -58,5 +58,7 @@ Cobra + Viper, `openconfig/goyang` (YANG parsing), `scrapligo` or `nemith/netcon
 - `configure` / `configure list` (internal/config/write.go edits YAML via yaml.Node, keeps comments).
 - rpc-errors formatted (internal/nc/errors.go); `--timeout` bounds each RPC (transport closed on expiry).
 - Module path `github.com/rogersacchelli/yangctl`, MIT, GoReleaser snapshot OK (goreleaser in /root/sdk/bin).
-- Next (after 0.0.1): merge NMDA + legacy `-state` trees, list-key completion from last-seen values,
-  features, netopeer2 integration test.
+- List-key completion: `get`/`get-config` record key values per device (store/values.go,
+  query.KeyValues); pathCompletions completes `[key=` from them. cmd/completion.go patches
+  cobra's bash script ('=' word-break strip missed the escaped single completion).
+- Next: merge NMDA + legacy `-state` trees, features, netopeer2 integration test.

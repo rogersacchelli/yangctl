@@ -155,6 +155,12 @@ use `module:name` to pick between same-named nodes. `-o json` on all three.
 Shell completion of devices (from the config files) and paths (from the cache):
 `source <(yangctl completion bash)` (or zsh/fish).
 
+List keys complete from values seen in earlier replies: after
+`yangctl get-config olt1 /interfaces/interface`, Tab after
+`/interfaces/interface[` offers `name=`, then the interface names. The values
+are kept per device in the cache (`values.json`, at most 1000 per key); a
+list never read has nothing to offer yet.
+
 ## Reading data
 
 ```sh
@@ -192,8 +198,8 @@ path, bad element and app tag.
   those deviations are not applied.
 - On NMDA devices that keep state in a legacy `*-state` tree, `get` on the
   NMDA tree returns config only and prints a hint; the two are not merged yet.
-- Shell completion of paths with `[`, `=` or `:` depends on the shell's word
-  splitting and may not complete; quote the path.
+- Shell completion of paths with `[`, `=` or `:` is tested in bash; other
+  shells split words differently and may not complete them.
 - An identity in a content match (`[class=vnd-hwi:lt]`) is sent without an
   `xmlns` for its prefix; ConfD accepts this, other servers may not.
 - Some devices drop the session when RPCs are pipelined; `schema

@@ -181,3 +181,26 @@ func HasState(elems []*Elem) bool {
 	}
 	return false
 }
+
+// KeyValues collects the key values of every list entry in the reply, by
+// the key leaf's schema path without predicates, in reply order.
+func KeyValues(elems []*Elem) map[string][]string {
+	out := map[string][]string{}
+	var walk func(es []*Elem, path string)
+	walk = func(es []*Elem, path string) {
+		for _, e := range es {
+			if e.Node == nil {
+				continue
+			}
+			p := path + "/" + e.Node.Name
+			for _, k := range e.Node.Keys {
+				if c := e.Child(k); c != nil && c.Text != "" {
+					out[p+"/"+k] = append(out[p+"/"+k], c.Text)
+				}
+			}
+			walk(e.Children, p)
+		}
+	}
+	walk(elems, "")
+	return out
+}

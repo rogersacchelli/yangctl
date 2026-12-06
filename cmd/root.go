@@ -67,6 +67,7 @@ func Execute() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
+	fixBashCompletion(rootCmd)
 	wireDevices(rootCmd)
 	err := rootCmd.ExecuteContext(ctx)
 	if err != nil {
