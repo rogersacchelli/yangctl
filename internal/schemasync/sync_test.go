@@ -2,12 +2,15 @@ package schemasync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/rogersacchelli/yangctl/internal/nc"
 	"github.com/rogersacchelli/yangctl/internal/schema"
 	"github.com/rogersacchelli/yangctl/internal/store"
 	"github.com/rogersacchelli/yangctl/internal/yanglib"
@@ -129,5 +132,48 @@ func TestRunRejectsTraversal(t *testing.T) {
 	}
 	if len(res.Missing) != 1 {
 		t.Fatalf("%+v", res)
+	}
+}
+
+// lostDevice serves the first module, then reports a lost session.
+type lostDevice struct {
+	fakeDevice
+	after int
+}
+
+func (f *lostDevice) GetSchema(ctx context.Context, id, rev string) (string, error) {
+	f.mu.Lock()
+	n := f.calls
+	f.mu.Unlock()
+	if n >= f.after {
+		f.mu.Lock()
+		f.calls++
+		f.mu.Unlock()
+		return "", fmt.Errorf("closed connection: %w", nc.ErrSessionLost)
+	}
+	return f.fakeDevice.GetSchema(ctx, id, rev)
+}
+
+func TestRunStopsOnLostSession(t *testing.T) {
+	st, _ := store.New(t.TempDir())
+	l := lib()
+	l.Modules = append(l.Modules,
+		yanglib.Module{Name: "c", Revision: "2024-01-01", Implemented: true},
+		yanglib.Module{Name: "d", Revision: "2024-01-01", Implemented: true})
+	dev := &lostDevice{fakeDevice: fakeDevice{files: map[string]string{"a": modA}}, after: 1}
+
+	_, err := Run(context.Background(), st, l, Options{Profile: "dev", Fetcher: dev})
+	if err == nil || !errors.Is(err, nc.ErrSessionLost) || !strings.Contains(err.Error(), "run schema sync again") || !strings.Contains(err.Error(), "at module 2 of 4") {
+		t.Fatalf("got %v", err)
+	}
+	// One success, one failure, then no more RPCs on the dead session.
+	if dev.calls != 2 {
+		t.Errorf("get-schema calls = %d, want 2", dev.calls)
+	}
+	if st.HasModule("a@2024-01-01") == false {
+		t.Error("the module fetched before the loss should stay in the store")
+	}
+	if man, _ := st.LoadManifest("dev"); man != nil {
+		t.Error("a manifest was saved for an incomplete sync")
 	}
 }

@@ -55,6 +55,9 @@ func init() {
 	rootCmd.AddCommand(schemaCmd)
 }
 
+// syncRPCTimeout is the per-RPC timeout in schema sync when none is set.
+const syncRPCTimeout = 5 * time.Minute
+
 func runSchemaSync(cmd *cobra.Command, _ []string) error {
 	st, err := openStore()
 	if err != nil {
@@ -65,6 +68,9 @@ func runSchemaSync(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	defer closeClient(c)
+	// Modules can be large (SR OS nokia-state is 2 MB and takes over 30s),
+	// so RPCs in a sync get a longer default than other commands.
+	c.Timeout = p.TimeoutOr(syncRPCTimeout)
 	ctx := cmd.Context()
 	start := time.Now()
 

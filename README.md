@@ -53,6 +53,11 @@ profiles:
     username: admin
     # key-file: ~/.ssh/id_ed25519
     # models: ~/yang/fx   # fallback for devices without <get-schema>
+  fx.ihub:
+    host: 192.0.2.10
+    port: 831
+    username: admin
+    netconf-base: "1.0"   # this device drops chunked (NETCONF 1.1) sessions
 ```
 
 `~/.yangctl/credentials` (mode 0600), keyed by device name, which may be an IP:
@@ -72,7 +77,8 @@ yangctl schema sync 192.0.2.30:830 --username admin --password '...'   # ad hoc
 ```
 
 Precedence: flags > `YANGCTL_*` env (`YANGCTL_USERNAME`, `YANGCTL_PASSWORD`,
-`YANGCTL_PORT`, `YANGCTL_KEY_FILE`, `YANGCTL_MODELS`, `YANGCTL_TIMEOUT`) >
+`YANGCTL_PORT`, `YANGCTL_KEY_FILE`, `YANGCTL_MODELS`, `YANGCTL_TIMEOUT`,
+`YANGCTL_NETCONF_BASE`) >
 `./.env` > the files above. `--password` is visible in shell history and `ps`;
 prefer the credentials file or `YANGCTL_PASSWORD`. `YANGCTL_HOME` moves
 `~/.yangctl`. The schema cache is per device name.
@@ -141,8 +147,9 @@ yangctl get fx /hardware-state/component class serial-num state/oper-state  # on
 
 Leaves after the path (relative, e.g. `state/oper-state`) become selection
 nodes in the subtree filter, so the device returns only those plus the list
-keys; on a list they are also the table columns. `--timeout` (default 30s)
-bounds connecting and each RPC. Device errors show the error tag, message,
+keys; on a list they are also the table columns. `--timeout` (default 30s;
+5 minutes for RPCs in `schema sync`, as some modules are megabytes) bounds
+connecting and each RPC. Device errors show the error tag, message,
 path, bad element and app tag.
 
 ## Known limitations (0.0.1)
@@ -162,6 +169,10 @@ path, bad element and app tag.
   `xmlns` for its prefix; ConfD accepts this, other servers may not.
 - Some devices (the FX NT) drop the session when RPCs are pipelined; `schema
   sync` is sequential by default (`--workers`).
+- Some devices (SR OS on the FX IHUB) close the session on the first RPC when
+  chunked framing (NETCONF 1.1) is negotiated. Set `netconf-base: "1.0"` on the
+  device (`yangctl configure <device> --netconf-base 1.0`); yangctl suggests it
+  when a 1.1 session dies on its first RPC.
 
 ## Dev target
 

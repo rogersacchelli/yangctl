@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/openconfig/goyang/pkg/yang"
 
+	"github.com/rogersacchelli/yangctl/internal/nc"
 	"github.com/rogersacchelli/yangctl/internal/schema"
 	"github.com/rogersacchelli/yangctl/internal/store"
 	"github.com/rogersacchelli/yangctl/internal/yanglib"
@@ -107,6 +109,9 @@ func Run(ctx context.Context, st *store.Store, lib *yanglib.Library, opt Options
 		}
 	}
 	r.run(jobs, res)
+	if err := r.lostErr(res); err != nil {
+		return nil, err
+	}
 
 	// Following rounds: imports/includes the device did not list.
 	for round := 0; round < 10; round++ {
@@ -130,6 +135,9 @@ func Run(ctx context.Context, st *store.Store, lib *yanglib.Library, opt Options
 			break
 		}
 		r.run(jobs, res)
+		if err := r.lostErr(res); err != nil {
+			return nil, err
+		}
 	}
 
 	for _, m := range lib.Modules {
@@ -188,6 +196,21 @@ type resolver struct {
 	tried    map[string]bool
 	done     int
 	total    int
+
+	mu       sync.Mutex
+	attempts int   // get-schema requests sent
+	lost     error // the session died: no more get-schema
+	lostAt   int   // the attempt that found it dead
+}
+
+// lostErr reports a lost session after a round. Nothing is saved: modules
+// already downloaded stay in the store, so the next sync resumes there.
+func (r *resolver) lostErr(res *Result) error {
+	if r.lost == nil {
+		return nil
+	}
+	return fmt.Errorf("session lost at module %d of %d (%d downloaded and kept in the cache; run schema sync again to resume): %w",
+		r.lostAt, r.total, res.Downloaded, r.lost)
 }
 
 func (r *resolver) run(jobs []*job, res *Result) {
@@ -260,8 +283,25 @@ func (r *resolver) resolve(j *job) {
 
 	var content string
 	var errs []string
-	if r.opt.Fetcher != nil {
+	r.mu.Lock()
+	lost := r.lost
+	r.mu.Unlock()
+	if r.opt.Fetcher != nil && lost != nil {
+		errs = append(errs, "get-schema: not tried, session lost")
+	}
+	if r.opt.Fetcher != nil && lost == nil {
+		r.mu.Lock()
+		r.attempts++
+		attempt := r.attempts
+		r.mu.Unlock()
 		c, err := r.opt.Fetcher.GetSchema(r.ctx, j.name, j.rev)
+		if errors.Is(err, nc.ErrSessionLost) {
+			r.mu.Lock()
+			if r.lost == nil {
+				r.lost, r.lostAt = fmt.Errorf("%s: %w", id, err), attempt
+			}
+			r.mu.Unlock()
+		}
 		if err == nil {
 			err = validate(c, j.name, j.rev)
 		}

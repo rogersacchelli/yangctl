@@ -40,7 +40,20 @@ type Client struct {
 	// Timeout bounds each RPC, from sending it to reading the whole reply.
 	// On expiry the session is closed (a stalled reply cannot be resumed).
 	Timeout time.Duration
+
+	lost    error // set once the session is gone; later calls fail fast
+	replies int   // replies read on this session
+	chunked bool  // base:1.1 (chunked framing) negotiated
 }
+
+// ErrSessionLost is wrapped by errors after which the session is unusable
+// (connection closed, reply timed out). errors.Is(err, ErrSessionLost).
+var ErrSessionLost = errors.New("NETCONF session lost")
+
+type lostError struct{ err error }
+
+func (e *lostError) Error() string   { return e.err.Error() }
+func (e *lostError) Unwrap() []error { return []error{e.err, ErrSessionLost} }
 
 // Dial opens an SSH connection and a NETCONF session to the profile's target.
 // Host keys are trust-on-first-use, recorded in <yangctl home>/known_hosts.
@@ -57,24 +70,41 @@ func Dial(ctx context.Context, p *config.Profile) (*Client, error) {
 		User:            p.Username,
 		Auth:            auth,
 		HostKeyCallback: hk,
-		Timeout:         p.Timeout,
+		Timeout:         p.TimeoutOr(config.DefaultTimeout),
 	}
 	tr, err := ncssh.Dial(ctx, "tcp", p.Addr(), cfg)
 	if err != nil {
 		return nil, fmt.Errorf("ssh %s: %w", p.Addr(), err)
 	}
-	sess, err := netconf.NewSession(tr, netconf.WithLogger(slog.New(slog.DiscardHandler)))
+	opts := []netconf.SessionOption{netconf.WithLogger(slog.New(slog.DiscardHandler))}
+	if p.NetconfBase == "1.0" {
+		// Advertise base:1.0 only: end-of-message framing instead of
+		// chunked. Some devices (SR OS on the FX IHUB) drop the session on
+		// the first chunked RPC.
+		opts = append(opts, netconf.WithCapability(netconf.CapNetConf10))
+	}
+	sess, err := netconf.NewSession(tr, opts...)
 	if err != nil {
 		_ = tr.Close()
 		return nil, fmt.Errorf("netconf hello with %s: %w", p.Addr(), err)
 	}
-	return &Client{sess: sess, tr: tr, Timeout: p.Timeout}, nil
+	c := &Client{sess: sess, tr: tr, Timeout: p.TimeoutOr(config.DefaultTimeout)}
+	c.chunked = p.NetconfBase != "1.0" && c.HasCapability(netconf.CapNetConf11)
+	return c, nil
 }
 
 // Close ends the session.
 func (c *Client) Close(ctx context.Context) error { return c.sess.Close(ctx) }
 
 // Capabilities returns the server's hello capabilities.
+func (c *Client) lose(err error) error {
+	c.lost = &lostError{err}
+	return c.lost
+}
+
+// SessionID is the session id from the server's hello.
+func (c *Client) SessionID() uint64 { return c.sess.SessionID() }
+
 func (c *Client) Capabilities() []string {
 	var out []string
 	for s := range c.sess.ServerCaps().All() {
@@ -97,6 +127,9 @@ func (c *Client) HasCapability(uri string) bool {
 // Call sends op (the XML inside <rpc>) and returns the inner XML of
 // <rpc-reply>. rpc-errors of severity error are returned as an error.
 func (c *Client) Call(ctx context.Context, op string) ([]byte, error) {
+	if c.lost != nil {
+		return nil, c.lost
+	}
 	if c.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.Timeout)
@@ -119,11 +152,18 @@ func (c *Client) Call(ctx context.Context, op string) ([]byte, error) {
 	// Checked even without an error: a reply cut short by closing the
 	// transport can read as a clean EOF.
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, fmt.Errorf("no reply within %s (raise --timeout for large replies)", c.Timeout)
+		return nil, c.lose(fmt.Errorf("no reply within %s (raise --timeout for large replies)", c.Timeout))
 	}
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil { // interrupted (Ctrl-C): not the device's doing
+			return nil, err
+		}
+		if c.replies == 0 && c.chunked {
+			err = fmt.Errorf("%w; the device closed the session on its first RPC, which some devices do with chunked framing (NETCONF 1.1): try --netconf-base 1.0", err)
+		}
+		return nil, c.lose(err)
 	}
+	c.replies++
 	var reply struct {
 		netconf.RPCReply
 		Inner []byte `xml:",innerxml"`
