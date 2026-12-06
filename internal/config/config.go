@@ -35,7 +35,22 @@ type Profile struct {
 	Password string
 	KeyFile  string
 	Models   string // fallback directory of .yang files
-	Timeout  time.Duration
+	// Timeout bounds connecting and each RPC; 0 = not set, see TimeoutOr.
+	Timeout time.Duration
+	// NetconfBase is "1.0" to advertise only NETCONF base:1.0 (end-of-message
+	// framing); "" negotiates 1.1 (chunked) when the device offers it.
+	NetconfBase string
+}
+
+// DefaultTimeout applies when no timeout is set.
+const DefaultTimeout = 30 * time.Second
+
+// TimeoutOr returns the configured timeout, or def when none is set.
+func (p *Profile) TimeoutOr(def time.Duration) time.Duration {
+	if p.Timeout > 0 {
+		return p.Timeout
+	}
+	return def
 }
 
 // Addr returns host:port.
@@ -49,9 +64,11 @@ const (
 	KeyKeyFile  = "key-file"
 	KeyModels   = "models"
 	KeyTimeout  = "timeout"
+	// KeyNetconfBase is "1.0" to force NETCONF base:1.0 framing.
+	KeyNetconfBase = "netconf-base"
 )
 
-var layeredKeys = []string{KeyPort, KeyUsername, KeyPassword, KeyKeyFile, KeyModels, KeyTimeout}
+var layeredKeys = []string{KeyPort, KeyUsername, KeyPassword, KeyKeyFile, KeyModels, KeyTimeout, KeyNetconfBase}
 
 // fileProfile is one entry under profiles: in ~/.yangctl/config.
 type fileProfile struct {
@@ -61,6 +78,8 @@ type fileProfile struct {
 	KeyFile  string `yaml:"key-file"`
 	Models   string `yaml:"models"`
 	Timeout  string `yaml:"timeout"`
+	// NetconfBase is a string so "1.0" is not read as a float.
+	NetconfBase string `yaml:"netconf-base"`
 }
 
 // fileCredential is one entry in ~/.yangctl/credentials.
@@ -223,7 +242,6 @@ func (f *files) lookup(device string, fs *pflag.FlagSet) (*Profile, Source, erro
 	}
 	// File values are the lowest layer: viper defaults, so env and flags win.
 	v.SetDefault(KeyPort, 830)
-	v.SetDefault(KeyTimeout, "30s")
 	setDefault := func(k, val string) {
 		if val != "" {
 			v.SetDefault(k, val)
@@ -236,6 +254,7 @@ func (f *files) lookup(device string, fs *pflag.FlagSet) (*Profile, Source, erro
 	setDefault(KeyKeyFile, prof.KeyFile)
 	setDefault(KeyModels, prof.Models)
 	setDefault(KeyTimeout, prof.Timeout)
+	setDefault(KeyNetconfBase, prof.NetconfBase)
 	setDefault(KeyUsername, cred.Username) // credentials override config
 	setDefault(KeyPassword, cred.Password)
 	setDefault(KeyKeyFile, cred.KeyFile)
@@ -249,6 +268,15 @@ func (f *files) lookup(device string, fs *pflag.FlagSet) (*Profile, Source, erro
 		KeyFile:  expandHome(v.GetString(KeyKeyFile)),
 		Models:   expandHome(v.GetString(KeyModels)),
 		Timeout:  v.GetDuration(KeyTimeout),
+
+		NetconfBase: v.GetString(KeyNetconfBase),
+	}
+	switch p.NetconfBase {
+	case "", "1.1":
+		p.NetconfBase = ""
+	case "1.0":
+	default:
+		return nil, src, fmt.Errorf("device %q: netconf-base %q: use 1.0, or leave it unset to negotiate 1.1", device, p.NetconfBase)
 	}
 	if p.Host == "" {
 		// Not a profile with a host: the device argument is the endpoint.
@@ -264,8 +292,8 @@ func (f *files) lookup(device string, fs *pflag.FlagSet) (*Profile, Source, erro
 			}
 		}
 	}
-	if p.Timeout <= 0 {
-		p.Timeout = 30 * time.Second
+	if p.Timeout < 0 {
+		p.Timeout = 0
 	}
 
 	return p, src, nil

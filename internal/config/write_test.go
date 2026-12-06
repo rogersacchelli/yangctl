@@ -55,6 +55,17 @@ profiles:
 	if p, _ := Resolve("fx", flags()); p.Port != 830 || p.Password != "no" {
 		t.Errorf("port should fall back to 830 and the password stay: %+v", p)
 	}
+
+	// netconf-base is written so that it reads back as the string "1.0".
+	if _, _, err := Save("fx", Settings{Host: "10.18.76.145", Username: "admin", NetconfBase: "1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := Resolve("fx", flags()); err != nil || p.NetconfBase != "1.0" {
+		t.Errorf("netconf-base after save: %+v %v", p, err)
+	}
+	if s, _, _, _ := Stored("fx"); s.NetconfBase != "1.0" {
+		t.Errorf("Stored: %+v", s)
+	}
 }
 
 func TestSaveCreatesFiles(t *testing.T) {

@@ -8,11 +8,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/rogersacchelli/yangctl/internal/nc"
 )
 
 // Source says where the module list came from.
@@ -76,6 +79,9 @@ func Fetch(ctx context.Context, g Getter) (*Library, []string, error) {
 			warns = append(warns, "parsing yang-library: "+perr.Error())
 		}
 	} else {
+		if errors.Is(err, nc.ErrSessionLost) {
+			return nil, warns, fmt.Errorf("reading yang-library: %w", err)
+		}
 		warns = append(warns, "get yang-library: "+err.Error())
 	}
 
@@ -89,6 +95,9 @@ func Fetch(ctx context.Context, g Getter) (*Library, []string, error) {
 			warns = append(warns, "parsing modules-state: "+perr.Error())
 		}
 	} else {
+		if errors.Is(err, nc.ErrSessionLost) {
+			return nil, warns, fmt.Errorf("reading modules-state: %w", err)
+		}
 		warns = append(warns, "get modules-state: "+err.Error())
 	}
 

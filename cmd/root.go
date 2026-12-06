@@ -57,7 +57,8 @@ func init() {
 	pf.StringP(config.KeyUsername, "u", "", "SSH username (env YANGCTL_USERNAME)")
 	pf.String(config.KeyPassword, "", "SSH password (env YANGCTL_PASSWORD; visible in shell history and ps)")
 	pf.String(config.KeyKeyFile, "", "SSH private key file")
-	pf.Duration(config.KeyTimeout, 0, "connect and RPC timeout (default 30s)")
+	pf.Duration(config.KeyTimeout, 0, "connect and per-RPC timeout (default 30s; 5m for RPCs in schema sync)")
+	pf.String(config.KeyNetconfBase, "", `"1.0" forces NETCONF 1.0 framing, for devices that drop chunked (1.1) sessions`)
 	pf.BoolVar(&showRPC, "show-rpc", false, "print NETCONF requests and replies to stderr")
 }
 
@@ -80,7 +81,7 @@ func connect(cmd *cobra.Command) (*config.Profile, *nc.Client, error) {
 	if p == nil {
 		return nil, nil, errors.New("missing device: yangctl <command> <device>")
 	}
-	ctx, cancel := context.WithTimeout(cmd.Context(), p.Timeout)
+	ctx, cancel := context.WithTimeout(cmd.Context(), p.TimeoutOr(config.DefaultTimeout))
 	defer cancel()
 	c, err := nc.Dial(ctx, p)
 	if err != nil {
@@ -88,6 +89,10 @@ func connect(cmd *cobra.Command) (*config.Profile, *nc.Client, error) {
 	}
 	if showRPC {
 		c.ShowRPC = os.Stderr
+		fmt.Fprintf(os.Stderr, "<-- hello (session-id %d)\n", c.SessionID())
+		for _, cap := range c.Capabilities() {
+			fmt.Fprintln(os.Stderr, "    "+cap)
+		}
 	}
 	return p, c, nil
 }

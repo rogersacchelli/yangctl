@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/pflag"
 )
@@ -13,7 +14,7 @@ func setup(t *testing.T, cfg, creds string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("YANGCTL_HOME", home)
-	for _, k := range []string{"USERNAME", "PASSWORD", "PORT", "KEY_FILE", "MODELS", "TIMEOUT"} {
+	for _, k := range []string{"USERNAME", "PASSWORD", "PORT", "KEY_FILE", "MODELS", "TIMEOUT", "NETCONF_BASE"} {
 		t.Setenv("YANGCTL_"+k, "")
 		os.Unsetenv("YANGCTL_" + k)
 	}
@@ -36,6 +37,7 @@ func flags(args ...string) *pflag.FlagSet {
 	fs.String(KeyPassword, "", "")
 	fs.String(KeyKeyFile, "", "")
 	fs.Duration(KeyTimeout, 0, "")
+	fs.String(KeyNetconfBase, "", "")
 	_ = fs.Parse(args)
 	return fs
 }
@@ -129,5 +131,45 @@ func TestDevices(t *testing.T) {
 	setup(t, cfg, creds)
 	if got := strings.Join(Devices(), " "); got != "10.0.0.9 fx nopass nouser" {
 		t.Errorf("devices: %s", got)
+	}
+}
+
+func TestNetconfBaseAndTimeout(t *testing.T) {
+	setup(t, `
+profiles:
+  ihub:
+    host: 192.0.2.1
+    username: admin
+    netconf-base: 1.0
+  nt:
+    host: 192.0.2.1
+    username: admin
+`, `
+ihub: {password: x}
+nt: {password: x}
+`)
+	p, err := Resolve("ihub", flags())
+	if err != nil || p.NetconfBase != "1.0" {
+		t.Fatalf("ihub: %+v %v", p, err)
+	}
+	if p.Timeout != 0 || p.TimeoutOr(DefaultTimeout) != DefaultTimeout {
+		t.Errorf("unset timeout: %v", p.Timeout)
+	}
+	if p, _ := Resolve("nt", flags()); p.NetconfBase != "" {
+		t.Errorf("nt: %q", p.NetconfBase)
+	}
+	if p, _ := Resolve("nt", flags("--netconf-base", "1.0", "--timeout", "2m")); p.NetconfBase != "1.0" || p.TimeoutOr(time.Second) != 2*time.Minute {
+		t.Errorf("flags: %+v", p)
+	}
+	t.Setenv("YANGCTL_NETCONF_BASE", "1.0")
+	if p, _ := Resolve("nt", flags()); p.NetconfBase != "1.0" {
+		t.Errorf("env: %q", p.NetconfBase)
+	}
+	t.Setenv("YANGCTL_NETCONF_BASE", "1.1")
+	if p, _ := Resolve("ihub", flags()); p.NetconfBase != "" {
+		t.Errorf("1.1 means negotiate: %q", p.NetconfBase)
+	}
+	if _, err := Resolve("nt", flags("--netconf-base", "2")); err == nil || !strings.Contains(err.Error(), "netconf-base") {
+		t.Errorf("bad value: %v", err)
 	}
 }

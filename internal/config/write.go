@@ -20,6 +20,8 @@ type Settings struct {
 	KeyFile  string
 	Models   string
 	Timeout  string
+	// NetconfBase "1.0" forces base:1.0 framing; "" negotiates.
+	NetconfBase string
 	// Password nil leaves the stored password alone; "" removes it.
 	Password *string
 }
@@ -50,6 +52,7 @@ func Save(device string, s Settings) (configPath, credsPath string, err error) {
 		set(prof, "key-file", s.KeyFile)
 		set(prof, "models", s.Models)
 		set(prof, "timeout", s.Timeout)
+		set(prof, KeyNetconfBase, s.NetconfBase)
 	})
 	if err != nil {
 		return "", "", err
@@ -186,6 +189,7 @@ func Stored(device string) (Settings, bool, Source, error) {
 	s := Settings{
 		Host: prof.Host, Port: prof.Port, Username: prof.Username,
 		KeyFile: prof.KeyFile, Models: prof.Models, Timeout: prof.Timeout,
+		NetconfBase: prof.NetconfBase,
 	}
 	if cred.Username != "" {
 		s.Username = cred.Username

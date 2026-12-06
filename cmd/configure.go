@@ -31,7 +31,8 @@ On a terminal it asks for each value, showing the current one; Enter keeps
 it, "-" clears an optional one, and the password is not echoed. Values given
 as flags are not asked for, so it also works in scripts:
 
-  yangctl configure lab --host 192.0.2.10 --username admin --password '…'`,
+  yangctl configure lab --host 192.0.2.10 --username admin --password '…'
+  yangctl configure fx.ihub --netconf-base 1.0   # SR OS IHUB`,
 	Example: `  yangctl configure fx
   yangctl configure list`,
 	Args:        cobra.NoArgs,
@@ -154,6 +155,16 @@ func runConfigure(cmd *cobra.Command, _ []string) error {
 	if s.Models, err = ask(config.KeyModels, "Models directory (optional)", cur.Models, true); err != nil {
 		return err
 	}
+	if s.NetconfBase, err = ask(config.KeyNetconfBase, "NETCONF base, 1.0 for devices that drop chunked sessions (optional)", cur.NetconfBase, true); err != nil {
+		return err
+	}
+	switch s.NetconfBase {
+	case "1.1":
+		s.NetconfBase = "" // what negotiation gives anyway
+	case "", "1.0":
+	default:
+		return fmt.Errorf("netconf-base %q: use 1.0, or leave it empty to negotiate", s.NetconfBase)
+	}
 
 	if s.Host == "" || s.Username == "" {
 		return errors.New("host and username are required (--host, --username)")
@@ -200,7 +211,7 @@ func runConfigureList(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "DEVICE\tHOST\tPORT\tUSERNAME\tPASSWORD\tKEY-FILE\tMODELS")
+	fmt.Fprintln(tw, "DEVICE\tHOST\tPORT\tUSERNAME\tPASSWORD\tKEY-FILE\tMODELS\tNETCONF")
 	for _, d := range devices {
 		p, src, err := config.Describe(d, cmd.Flags())
 		if err != nil {
@@ -215,7 +226,11 @@ func runConfigureList(cmd *cobra.Command, _ []string) error {
 		if !src.InConfig && !src.InCreds {
 			name += " (not configured)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\t%s\n", name, p.Host, p.Port, dash(p.Username), pw, dash(p.KeyFile), dash(p.Models))
+		base := "auto"
+		if p.NetconfBase != "" {
+			base = p.NetconfBase
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\n", name, p.Host, p.Port, dash(p.Username), pw, dash(p.KeyFile), dash(p.Models), base)
 	}
 	return tw.Flush()
 }

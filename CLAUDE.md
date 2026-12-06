@@ -56,6 +56,15 @@ Cobra + Viper, `openconfig/goyang` (YANG parsing), `scrapligo` or `nemith/netcon
 - The FX NT drops the session (EOF / closed connection) when several RPCs are pipelined: `schema sync`
   defaults to `--workers 1` (sequential sync of 253 modules takes ~13s).
 
+## Findings on the FX IHUB (device `fx.ihub`, same host, port 831)
+- Nokia SR OS (`ihub-release-version=26.286`, `sr:major-release-20`): `nokia-conf` (/configure),
+  `nokia-state` (/state), `bbf-alarm-management` (/alarms). yang-library 1.1, 89 modules.
+- Closes the session on the first RPC (any RPC) when base:1.1 chunked framing is negotiated; works
+  with base:1.0 only → profile `netconf-base: "1.0"`. Whether SR OS or nemith's chunking is at fault: unknown.
+- `nokia-state` is 2 MB and takes >30s via get-schema → sync RPC timeout default 5m. Full sync ~2m40s.
+- `action-rpc@2025-06-15`: get-schema returns invalid-value (MGMT_CORE #2301); index fine without it.
+- `netconf-state/capabilities` is not implemented (unknown-element).
+
 ## goyang limitations (worked around in internal/schema)
 - `Process()` returns before applying augments/deviations if any import fails or any module has an
   entry error (e.g. FX `nokia-software-digital-signature-verification`: unknown type bbf-sim:software-name).
