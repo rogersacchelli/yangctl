@@ -185,3 +185,47 @@ func TestKeyValues(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestEmptyLeafAndPresence(t *testing.T) {
+	ix := schema.Build([]schema.Source{{Key: "f@1", Name: "f", Implemented: true, Content: `module f {
+  namespace "urn:f"; prefix f;
+  container filters {
+    list filter {
+      key name;
+      leaf name { type string; }
+      leaf shutdown { type empty; }
+      leaf description { type string; }
+      container log { presence "logging on"; leaf level { type string; } }
+    }
+  }
+}`}}, "fp")
+	if len(ix.Warnings) > 0 {
+		t.Fatal(ix.Warnings)
+	}
+	chain, err := ix.Resolve("/filters/filter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	elems, err := Parse([]byte(`<filters xmlns="urn:f">
+  <filter><name>a</name><shutdown/><log/></filter>
+  <filter><name>b</name><description>x</description></filter>
+</filters>`), ix.Roots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := Entries(elems, chain)
+	cols := DefaultColumns(chain[1], entries)
+	if strings.Join(cols, ",") != "name,description,shutdown" {
+		t.Errorf("default columns: %v", cols)
+	}
+	var b bytes.Buffer
+	_ = WriteTable(&b, entries, []string{"name", "shutdown", "log"})
+	want := "NAME  SHUTDOWN  LOG\na     yes       yes\nb     -         -\n"
+	if b.String() != want {
+		t.Errorf("table:\n%s\nwant:\n%s", b.String(), want)
+	}
+	c, _ := ParseWhere("shutdown=yes")
+	if !c.Matches(entries[0]) || c.Matches(entries[1]) {
+		t.Error("--where shutdown=yes")
+	}
+}

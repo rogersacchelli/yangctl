@@ -61,12 +61,13 @@ func entryLabel(e *Elem) string {
 // ---- table ----
 
 // DefaultColumns are the list's keys, then its direct leaves (and
-// leaf-lists) that have a value in at least one entry, in schema order.
+// leaf-lists) that have a value in at least one entry, in schema order. An
+// empty-type leaf that is set counts as a value ("yes").
 func DefaultColumns(list *schema.Node, entries []*Elem) []string {
 	present := map[string]bool{}
 	for _, e := range entries {
 		for _, c := range e.Children {
-			if len(c.Children) == 0 && c.Text != "" {
+			if len(c.Children) == 0 && c.value() != "" {
 				present[c.Name] = true
 			}
 		}
