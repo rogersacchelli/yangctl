@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `schema sync` applies `augment` statements written inside `uses` (#11):
+  their nodes were missing from the index (e.g. `cert-maps` in
+  ietf-netconf-server, `next-hop-address` in IPv4/IPv6 static routes). An
+  augment whose target a deviation removed no longer warns. The index is
+  rebuilt on the next sync.
+- A `deviate delete` of a default that doesn't match the target's now warns
+  once per deviation, with its line, the target path and both values (#12).
+  When both name the same identity, one with a prefix and one without, the
+  default is deleted.
 - Tables show `yes` for a set leaf of type `empty` (and a presence container
   named as a column) instead of `-`, and such leaves now appear in the
   default columns. `--where shutdown=yes` matches them.

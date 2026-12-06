@@ -192,8 +192,8 @@ path, bad element and app tag.
 
 - Read only; no notifications. One NETCONF-over-SSH endpoint per device.
 - YANG `feature`/`if-feature` is ignored: nodes behind disabled features appear.
-- goyang drops `augment` statements inside `uses` (yangctl warns at sync), so
-  their nodes are missing from the index (e.g. ietf-ipv4/ipv6-unicast-routing).
+- An `augment` inside `uses` inside the body of another such augment is not
+  applied (yangctl warns at sync). One level, the common case, works.
 - Some deviation targets through choice/case or uses-augment nodes are not
   found (tens of warnings on real devices, mostly TLS/certificate subtrees);
   those deviations are not applied.

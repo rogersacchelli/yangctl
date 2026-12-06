@@ -43,8 +43,12 @@ Cobra + Viper, `openconfig/goyang` (YANG parsing), `scrapligo` or `nemith/netcon
 - `Process()` returns before applying augments/deviations if any import fails or any module has an
   entry error (e.g. a vendor module using an unknown type).
   We exclude modules with unresolvable imports and retry, then run the augment/deviation phases ourselves.
-- `augment` inside `uses` is ignored, and two under one `uses` fails the module
-  (ietf-ipv4/ipv6-unicast-routing): we drop them with a warning.
+- `augment` inside `uses` is ignored, and two under one `uses` fails the module. prepare.go blanks
+  them (keeping line numbers) and appends each body as a grouping; usesaug.go adds its nodes
+  wherever the uses is expanded (needs ParseOptions.StoreUses). Nested ones are still dropped.
+- `deviate delete` of a default that doesn't match: goyang reports it once per module at 1:1;
+  deviations.go replaces that with one warning per deviation (and deletes it when both name
+  the same identity, prefixed or not).
 - Some deviation targets aren't found (paths through choice/case or uses-augment nodes, e.g. TLS
   certificate subtrees): tens of warnings on real devices, not yet fixed.
 
