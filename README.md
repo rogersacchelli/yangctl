@@ -3,7 +3,7 @@
 A read-only, schema-driven NETCONF explorer. It learns the YANG schema from the
 device (standard or vendor modules) and caches it for offline browsing and completion.
 
-Release 0.0.1: `configure`, `schema sync|list|tree|find`, `get` and `get-config`.
+Release 0.0.2: `configure`, `schema sync|list|tree|find`, `get` and `get-config`.
 Read only: yangctl never edits configuration.
 
 ## Install

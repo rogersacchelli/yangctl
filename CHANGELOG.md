@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.0.2 — 2026-12-06
 
 - `netconf-base` device setting (`--netconf-base`, `YANGCTL_NETCONF_BASE`,
   `configure --netconf-base 1.0`): advertise only NETCONF base:1.0, for devices
