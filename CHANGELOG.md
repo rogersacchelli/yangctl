@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.0.4 — 2026-12-06
 
 - Completion of list keys: `get` and `get-config` remember the key values in
   their replies, per device, and Tab inside `[key=` offers them.
