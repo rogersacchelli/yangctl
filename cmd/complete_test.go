@@ -48,8 +48,47 @@ func TestPathCompletionsKeys(t *testing.T) {
 		{"/filter/pair[a=", nil}, // nothing seen for a
 		{"/filter/nope[", nil},
 	} {
-		if got := pathCompletions(ix, vals, tc.in); !reflect.DeepEqual(got, tc.want) {
+		if got := pathCompletions(ix, vals, tc.in, false); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+const configMod = `module c {
+  namespace "urn:c"; prefix c;
+  container sys {
+    leaf name { type string; }
+    container counters { config false; leaf in { type uint64; } }
+    container status { leaf up { type boolean; config false; } }
+    list port {
+      key id;
+      leaf id { type string; }
+      leaf oper { type string; config false; }
+    }
+    list alarm { key id; config false; leaf id { type string; } }
+  }
+  container sys-state { config false; leaf uptime { type uint32; } }
+}`
+
+func TestPathCompletionsConfigOnly(t *testing.T) {
+	ix := schema.Build([]schema.Source{{Key: "c@1", Name: "c", Implemented: true, Content: configMod}}, "fp")
+	if len(ix.Warnings) > 0 {
+		t.Fatal(ix.Warnings)
+	}
+	for _, tc := range []struct {
+		in         string
+		configOnly bool
+		want       []string
+	}{
+		{"/", false, []string{"/sys-state/", "/sys/"}},
+		{"/", true, []string{"/sys/"}},
+		{"/sys/", false, []string{"/sys/alarm/", "/sys/counters/", "/sys/name", "/sys/port/", "/sys/status/"}},
+		{"/sys/", true, []string{"/sys/name", "/sys/port/"}},
+		{"/sys/port/", true, []string{"/sys/port/id"}},
+		{"/sys-state/", true, nil},
+	} {
+		if got := pathCompletions(ix, nil, tc.in, tc.configOnly); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s (configOnly=%v): got %v, want %v", tc.in, tc.configOnly, got, tc.want)
 		}
 	}
 }
