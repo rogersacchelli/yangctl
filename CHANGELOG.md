@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.1 — 2026-12-13
 
 - `get-config` Tab completion, on the command line and in `yangctl shell`,
   offers only configuration: `config false` nodes, and config containers
@@ -9,6 +9,8 @@
   of the leaves: it printed no data, as the device returned only the leaves.
   The column is now fetched too and left out of the output. With leaves, an
   unknown `--where` column is an error.
+- The README shows screenshots of the shell, schema browsing, completion and
+  `get` output.
 
 ## v0.1.0 — 2026-12-06
 
