@@ -89,3 +89,30 @@ func Apply(roots []*Elem, entries, parents []*Elem, conds []Cond) ([]*Elem, []*E
 	}
 	return remove(roots), kept
 }
+
+// Strip removes the elements at rel, a relative path such as
+// state/admin-status, from each entry, and the containers on the way that
+// are left empty. It takes out what was fetched only to evaluate --where.
+func Strip(entries []*Elem, rel string) {
+	parts := strings.Split(strings.Trim(rel, "/"), "/")
+	for _, e := range entries {
+		strip(e, parts)
+	}
+}
+
+func strip(e *Elem, parts []string) {
+	out := e.Children[:0]
+	for _, c := range e.Children {
+		if c.Name == parts[0] {
+			if len(parts) == 1 {
+				continue
+			}
+			strip(c, parts[1:])
+			if len(c.Children) == 0 {
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	e.Children = out
+}

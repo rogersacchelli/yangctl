@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -134,6 +135,23 @@ func runGet(cmd *cobra.Command, path string, leaves []string, configOnly bool) e
 	if len(conds) > 0 && !isList {
 		return fmt.Errorf("--where filters list entries, but %s is a %s", target.Name, target.Kind)
 	}
+	// With leaves the device returns only those, so a --where column
+	// outside them is fetched too, then stripped from the output.
+	filterSel := selections
+	var whereOnly []string
+	if len(selections) > 0 {
+		for _, c := range conds {
+			sel, err := resolveLeaf(ix, chain, c.Column)
+			if err != nil {
+				return fmt.Errorf("--where: %w", err)
+			}
+			if selected(target, selections, sel) {
+				continue
+			}
+			filterSel = append(filterSel[:len(filterSel):len(filterSel)], sel)
+			whereOnly = append(whereOnly, c.Column)
+		}
+	}
 	// A list read whole prints as a table; one entry (every key given) or a
 	// non-list as a tree. -c asks for a table explicitly.
 	keyed := 0
@@ -173,7 +191,7 @@ func runGet(cmd *cobra.Command, path string, leaves []string, configOnly bool) e
 		}
 	}
 
-	q := nc.Query{Subtree: query.Filter(chain, segs, selections...), WithDefaults: getOpts.withDefaults}
+	q := nc.Query{Subtree: query.Filter(chain, segs, filterSel...), WithDefaults: getOpts.withDefaults}
 	var data []byte
 	err = withClient(cmd, func(ctx context.Context, c *nc.Client) error {
 		var err error
@@ -198,6 +216,9 @@ func runGet(cmd *cobra.Command, path string, leaves []string, configOnly bool) e
 	rememberKeys(name, elems)
 	entries, parents := query.Entries(elems, chain)
 	elems, entries = query.Apply(elems, entries, parents, conds)
+	for _, col := range whereOnly {
+		query.Strip(entries, col)
+	}
 
 	if rpc == "get-data" && !query.HasState(elems) {
 		if legacy := chain[0].Name + "-state"; ix.HasRoot(legacy) {
@@ -275,6 +296,20 @@ func resolveLeaf(ix *schema.Index, chain []*schema.Node, leaf string) ([]*schema
 		return nil, fmt.Errorf("leaf %q: %w", leaf, err)
 	}
 	return full[len(chain):], nil
+}
+
+// selected reports whether the reply already holds sel: it is a key of
+// target or lies inside one of the selections.
+func selected(target *schema.Node, selections [][]*schema.Node, sel []*schema.Node) bool {
+	if len(sel) == 1 && slices.Contains(target.Keys, sel[0].Name) {
+		return true
+	}
+	for _, s := range selections {
+		if len(s) <= len(sel) && slices.Equal(s, sel[:len(s)]) {
+			return true
+		}
+	}
+	return false
 }
 
 // completeGetArgs completes the path, then leaves relative to it.
