@@ -5,6 +5,10 @@
 - `get-config` Tab completion, on the command line and in `yangctl shell`,
   offers only configuration: `config false` nodes, and config containers
   holding only state, are left out. `get` still completes every node.
+- `get <path> <leaf>... --where <column>` works when the column is not one
+  of the leaves: it printed no data, as the device returned only the leaves.
+  The column is now fetched too and left out of the output. With leaves, an
+  unknown `--where` column is an error.
 
 ## v0.1.0 — 2026-12-06
 
