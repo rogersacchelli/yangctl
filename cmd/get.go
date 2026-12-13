@@ -292,7 +292,7 @@ func completeGetArgs(cmd *cobra.Command, args []string, toComplete string) ([]st
 	}
 	base := schema.FormatPath(chain, false)
 	var out []string
-	for _, c := range pathCompletions(ix, nil, base+"/"+strings.TrimPrefix(unshell(toComplete), "/")) {
+	for _, c := range pathCompletions(ix, nil, base+"/"+strings.TrimPrefix(unshell(toComplete), "/"), readsConfig(cmd)) {
 		out = append(out, strings.TrimPrefix(c, base+"/"))
 	}
 	return out, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace

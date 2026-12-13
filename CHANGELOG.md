@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `get-config` Tab completion, on the command line and in `yangctl shell`,
+  offers only configuration: `config false` nodes, and config containers
+  holding only state, are left out. `get` still completes every node.
+
 ## v0.1.0 — 2026-12-06
 
 - `yangctl shell <device>`: an interactive session that keeps one NETCONF
