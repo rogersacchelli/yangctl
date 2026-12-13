@@ -7,6 +7,13 @@ Release 0.1.0: `configure`, `schema sync|list|tree|find`, `get`, `get-config`
 and the interactive `shell`.
 Read only: yangctl never edits configuration.
 
+<p align="center">
+  <img src="docs/images/shell.png" width="760" alt="yangctl shell: cd into the interface list, a filtered table of the interfaces that are up, then one entry's counters as JSON">
+</p>
+
+The screenshots come from a lab router running OpenConfig models, with its
+address replaced by `192.0.2.10`.
+
 ## Install
 
 Linux and macOS (amd64/arm64), like helm's installer:
@@ -148,13 +155,18 @@ yangctl schema find olt1 'oper-stat*' --state
 yangctl schema find olt1 '/interfaces-state/*/oper-status'
 ```
 
+<img src="docs/images/schema-tree.png" width="760" alt="yangctl schema tree of the interface config container, then schema find for oper-status">
+
 The tree is pyang style: `rw`/`ro` for config/state, `*` lists and leaf-lists
 (with `[keys]`), `!` presence containers, and `prefix:name` for nodes added by
 another module's augment. Paths are prefix-free (`/hardware/component[name=X]`);
 use `module:name` to pick between same-named nodes. `-o json` on all three.
 
 Shell completion of devices (from the config files) and paths (from the cache):
-`source <(yangctl completion bash)` (or zsh/fish).
+`source <(yangctl completion bash)` (or zsh/fish). `get-config` completes
+only configuration nodes; `get` offers state too:
+
+<img src="docs/images/completion.png" width="640" alt="Tab completion: get-config offers config children of an interface, get also offers state/">
 
 List keys complete from values seen in earlier replies: after
 `yangctl get-config olt1 /interfaces/interface`, Tab after
@@ -174,6 +186,12 @@ yangctl get olt1 '/hardware-state/component[class=vnd-hwi:lt]' # server-side con
 yangctl get-config olt1 /hardware/component -c name,class,parent
 yangctl get olt1 /hardware-state/component class serial-num state/oper-state  # only these leaves
 ```
+
+A list with leaves after the path prints a table; one entry prints a tree:
+
+<img src="docs/images/get-table.png" width="760" alt="yangctl get: a table of interfaces with admin status, oper status and input packets, filtered with --where">
+
+<img src="docs/images/get-tree.png" width="460" alt="yangctl get of one interface's state as a tree, with its counters">
 
 `get` uses `<get-data>` on `ds:operational` when the device has
 `ietf-netconf-nmda`, else `<get>`; legacy `*-state` trees always use `<get>`
