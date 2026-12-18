@@ -618,12 +618,12 @@ func (sh *shell) complete(words []string, partial string) []string {
 	switch cmd.Name() {
 	case "get", "get-config":
 		if len(pos) == 0 {
-			return sh.completePath(partial)
+			return sh.completePath(partial, readsConfig(cmd))
 		}
-		return sh.completeLeaf(pos[0], partial)
+		return sh.completeLeaf(pos[0], partial, readsConfig(cmd))
 	case "tree", "cd":
 		if len(pos) == 0 {
-			return sh.completePath(partial)
+			return sh.completePath(partial, false)
 		}
 	case "set":
 		switch len(pos) {
@@ -685,23 +685,23 @@ func settingValues(name string) []string {
 
 // completePath completes a path, relative to the current one unless it
 // starts with /.
-func (sh *shell) completePath(partial string) []string {
+func (sh *shell) completePath(partial string, configOnly bool) []string {
 	if strings.HasPrefix(partial, "/") {
-		return pathCompletions(sh.ix, seenValues(sh.name), partial)
+		return pathCompletions(sh.ix, seenValues(sh.name), partial, configOnly)
 	}
 	base := sh.cwd + "/"
 	if strings.HasPrefix(partial, "[") { // keys of the current list
 		base = sh.cwd
 	}
 	var out []string
-	for _, c := range pathCompletions(sh.ix, seenValues(sh.name), base+partial) {
+	for _, c := range pathCompletions(sh.ix, seenValues(sh.name), base+partial, configOnly) {
 		out = append(out, strings.TrimPrefix(c, base))
 	}
 	return out
 }
 
 // completeLeaf completes a leaf argument of get, relative to its path.
-func (sh *shell) completeLeaf(path, partial string) []string {
+func (sh *shell) completeLeaf(path, partial string, configOnly bool) []string {
 	p, err := sh.abs(path)
 	if err != nil {
 		return nil
@@ -712,7 +712,7 @@ func (sh *shell) completeLeaf(path, partial string) []string {
 	}
 	base := schema.FormatPath(chain, false) + "/"
 	var out []string
-	for _, c := range pathCompletions(sh.ix, nil, base+partial) {
+	for _, c := range pathCompletions(sh.ix, nil, base+partial, configOnly) {
 		out = append(out, strings.TrimPrefix(c, base))
 	}
 	return out

@@ -7,6 +7,18 @@
   it saves `netconf-base: "1.0"` in the device's profile (unless
   `--netconf-base` or `YANGCTL_NETCONF_BASE` is set) and says so on stderr.
 
+## v0.1.1 — 2026-12-13
+
+- `get-config` Tab completion, on the command line and in `yangctl shell`,
+  offers only configuration: `config false` nodes, and config containers
+  holding only state, are left out. `get` still completes every node.
+- `get <path> <leaf>... --where <column>` works when the column is not one
+  of the leaves: it printed no data, as the device returned only the leaves.
+  The column is now fetched too and left out of the output. With leaves, an
+  unknown `--where` column is an error.
+- The README shows screenshots of the shell, schema browsing, completion and
+  `get` output.
+
 ## v0.1.0 — 2026-12-06
 
 - `yangctl shell <device>`: an interactive session that keeps one NETCONF

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -419,7 +420,13 @@ func completeSchemaPath(cmd *cobra.Command, args []string, toComplete string) ([
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	return pathCompletions(ix, seenValues(name), unshell(toComplete)), cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
+	return pathCompletions(ix, seenValues(name), unshell(toComplete), readsConfig(cmd)), cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
+}
+
+// readsConfig reports whether cmd reads configuration, so completion
+// leaves out state (config false) nodes.
+func readsConfig(cmd *cobra.Command) bool {
+	return cmd.Name() == "get-config"
 }
 
 // unshell undoes the shell quoting of a word being completed, which the
@@ -452,7 +459,8 @@ func seenValues(name string) store.Values {
 
 // pathCompletions completes the last segment of a schema path. Inside a
 // key predicate it completes the key name, then the values seen for it.
-func pathCompletions(ix *schema.Index, values store.Values, toComplete string) []string {
+// With configOnly, nodes without configuration in them are left out.
+func pathCompletions(ix *schema.Index, values store.Values, toComplete string, configOnly bool) []string {
 	if !strings.HasPrefix(toComplete, "/") {
 		toComplete = "/" + toComplete
 	}
@@ -480,18 +488,30 @@ func pathCompletions(ix *schema.Index, values store.Values, toComplete string) [
 	seen := map[string]bool{}
 	var out []string
 	for _, c := range children {
-		if !strings.HasPrefix(c.Name, partial) || seen[c.Name] {
+		if !strings.HasPrefix(c.Name, partial) || seen[c.Name] || (configOnly && !hasConfig(c)) {
 			continue
 		}
 		seen[c.Name] = true
 		s := parent + "/" + c.Name
-		if len(c.Children) > 0 {
+		if len(c.Children) > 0 && (!configOnly || slices.ContainsFunc(c.Children, hasConfig)) {
 			s += "/"
 		}
 		out = append(out, s)
 	}
 	sort.Strings(out)
 	return out
+}
+
+// hasConfig reports whether get-config can return n: it is config true
+// and is a leaf, a presence container or holds configuration below it.
+func hasConfig(n *schema.Node) bool {
+	if !n.Config {
+		return false
+	}
+	if len(n.Children) == 0 || n.Presence {
+		return true
+	}
+	return slices.ContainsFunc(n.Children, hasConfig)
 }
 
 // predicateCompletions completes an open predicate in partial, which is

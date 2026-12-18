@@ -229,3 +229,26 @@ func TestEmptyLeafAndPresence(t *testing.T) {
 		t.Error("--where shutdown=yes")
 	}
 }
+
+func TestStrip(t *testing.T) {
+	elems, entries, _, _ := parse(t)
+	Strip(entries, "class")
+	Strip(entries, "state/oper-state")
+	Strip(entries, "nope/x")
+	for _, e := range entries {
+		if e.Child("class") != nil || e.Child("state") != nil {
+			t.Errorf("%s: class or empty state left", e.Lookup("name"))
+		}
+	}
+	if len(entries[0].Lookup("mac")) != 1 || len(elems[0].Children) != 2 {
+		t.Errorf("stripped too much: %+v", entries[0].Children)
+	}
+
+	// A container keeps the leaves that were asked for.
+	_, entries, _, _ = parse(t)
+	entries[0].Child("state").Children = append(entries[0].Child("state").Children, &Elem{Name: "admin-state", Text: "unlocked"})
+	Strip(entries[:1], "state/oper-state")
+	if got := entries[0].Lookup("state/admin-state"); len(got) != 1 || entries[0].Lookup("state/oper-state") != nil {
+		t.Errorf("state: %+v", entries[0].Child("state").Children)
+	}
+}
