@@ -175,6 +175,7 @@ func (sh *shell) connect(ctx context.Context) error {
 		return err
 	}
 	c.Timeout = sh.timeout
+	c.OnBaseFallback = baseFallback(sh.p)
 	if showRPC {
 		c.ShowRPC = os.Stderr
 	}

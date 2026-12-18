@@ -82,3 +82,47 @@ func TestSaveCreatesFiles(t *testing.T) {
 		t.Errorf("%+v %v", p, err)
 	}
 }
+
+func TestSetNetconfBase(t *testing.T) {
+	setup(t, `profiles:
+  olt1-hub:  # drops chunked sessions
+    host: 192.0.2.10
+    port: 831
+`, `olt1-hub:
+  username: admin
+  password: pw
+`)
+	path, ok, err := SetNetconfBase("olt1-hub", "1.0")
+	if err != nil || !ok {
+		t.Fatalf("SetNetconfBase: ok %v, %v", ok, err)
+	}
+	b, _ := os.ReadFile(path)
+	for _, want := range []string{"# drops chunked sessions", "port: 831", `netconf-base: "1.0"`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("config missing %q:\n%s", want, b)
+		}
+	}
+	if strings.Contains(string(b), "admin") {
+		t.Errorf("credentials copied into config:\n%s", b)
+	}
+	p, err := Resolve("olt1-hub", flags())
+	if err != nil || p.NetconfBase != "1.0" || p.NetconfBaseExplicit {
+		t.Fatalf("after save: %+v %v", p, err)
+	}
+
+	// Only in credentials: no profile to write to.
+	if _, ok, err := SetNetconfBase("other", "1.0"); ok || err != nil {
+		t.Errorf("device without a profile: ok %v, %v", ok, err)
+	}
+}
+
+func TestNetconfBaseExplicit(t *testing.T) {
+	setup(t, "profiles:\n  olt1:\n    host: 192.0.2.10\n", "olt1:\n  username: a\n  password: b\n")
+	if p, _ := Resolve("olt1", flags("--netconf-base", "1.1")); !p.NetconfBaseExplicit {
+		t.Error("flag not marked explicit")
+	}
+	t.Setenv("YANGCTL_NETCONF_BASE", "")
+	if p, _ := Resolve("olt1", flags()); !p.NetconfBaseExplicit {
+		t.Error("env not marked explicit")
+	}
+}

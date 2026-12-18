@@ -40,10 +40,15 @@ type Client struct {
 	// Timeout bounds each RPC, from sending it to reading the whole reply.
 	// On expiry the session is closed (a stalled reply cannot be resumed).
 	Timeout time.Duration
+	// OnBaseFallback, when set, is called once the device has closed the
+	// session on its first chunked (NETCONF 1.1) RPC and the same RPC then
+	// succeeded on a new session with base:1.0 framing.
+	OnBaseFallback func()
 
-	lost    error // set once the session is gone; later calls fail fast
-	replies int   // replies read on this session
-	chunked bool  // base:1.1 (chunked framing) negotiated
+	profile config.Profile // what Dial used, for the base:1.0 retry
+	lost    error          // set once the session is gone; later calls fail fast
+	replies int            // replies read on this session
+	chunked bool           // base:1.1 (chunked framing) negotiated
 }
 
 // ErrSessionLost is wrapped by errors after which the session is unusable
@@ -88,7 +93,7 @@ func Dial(ctx context.Context, p *config.Profile) (*Client, error) {
 		_ = tr.Close()
 		return nil, fmt.Errorf("netconf hello with %s: %w", p.Addr(), err)
 	}
-	c := &Client{sess: sess, tr: tr, Timeout: p.TimeoutOr(config.DefaultTimeout)}
+	c := &Client{sess: sess, tr: tr, Timeout: p.TimeoutOr(config.DefaultTimeout), profile: *p}
 	c.chunked = p.NetconfBase != "1.0" && c.HasCapability(netconf.CapNetConf11)
 	return c, nil
 }
@@ -135,40 +140,22 @@ func (c *Client) HasCapability(uri string) bool {
 
 // Call sends op (the XML inside <rpc>) and returns the inner XML of
 // <rpc-reply>. rpc-errors of severity error are returned as an error.
+//
+// If the device closes a chunked (NETCONF 1.1) session on its first RPC, as
+// some do, Call opens a new session advertising base:1.0 only and sends op
+// again (every yangctl RPC is read-only, so this is safe); OnBaseFallback
+// is called when that works.
 func (c *Client) Call(ctx context.Context, op string) ([]byte, error) {
 	if c.lost != nil {
 		return nil, c.lost
 	}
-	if c.Timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, c.Timeout)
-		defer cancel()
-		// Do honours ctx only until the reply starts; reading a reply that
-		// stalls midway blocks on the transport, so close it on expiry.
-		done := make(chan struct{})
-		defer close(done)
-		go func() {
-			select {
-			case <-ctx.Done():
-				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-					_ = c.tr.Close()
-				}
-			case <-done:
-			}
-		}()
-	}
-	raw, err := c.call(ctx, op)
-	// Checked even without an error: a reply cut short by closing the
-	// transport can read as a clean EOF.
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, c.lose(fmt.Errorf("no reply within %s (raise --timeout for large replies)", c.Timeout))
+	raw, err := c.timedCall(ctx, op)
+	if err != nil && c.lost == nil && ctx.Err() == nil && c.replies == 0 && c.chunked {
+		raw, err = c.retryBase10(ctx, op, err)
 	}
 	if err != nil {
-		if ctx.Err() != nil { // interrupted (Ctrl-C): not the device's doing
+		if c.lost != nil || ctx.Err() != nil { // timed out, or interrupted (Ctrl-C)
 			return nil, err
-		}
-		if c.replies == 0 && c.chunked {
-			err = fmt.Errorf("%w; the device closed the session on its first RPC, which some devices do with chunked framing (NETCONF 1.1): try --netconf-base 1.0", err)
 		}
 		return nil, c.lose(err)
 	}
@@ -184,6 +171,71 @@ func (c *Client) Call(ctx context.Context, op string) ([]byte, error) {
 		return nil, newRPCErrors(errs)
 	}
 	return reply.Inner, nil
+}
+
+// timedCall runs call under c.Timeout. On expiry the transport is closed
+// and the session marked lost.
+func (c *Client) timedCall(ctx context.Context, op string) ([]byte, error) {
+	if c.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.Timeout)
+		defer cancel()
+		// Do honours ctx only until the reply starts; reading a reply that
+		// stalls midway blocks on the transport, so close it on expiry.
+		tr := c.tr
+		done := make(chan struct{})
+		exited := make(chan struct{})
+		defer func() { close(done); <-exited }()
+		go func() {
+			defer close(exited)
+			select {
+			case <-ctx.Done():
+				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					_ = tr.Close()
+				}
+			case <-done:
+			}
+		}()
+	}
+	raw, err := c.call(ctx, op)
+	// Checked even without an error: a reply cut short by closing the
+	// transport can read as a clean EOF.
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, c.lose(fmt.Errorf("no reply within %s (raise --timeout for large replies)", c.Timeout))
+	}
+	return raw, err
+}
+
+// retryBase10 handles a session closed on its first chunked RPC: it opens a
+// new session with base:1.0 framing and sends op again. first is the
+// error from the chunked attempt.
+func (c *Client) retryBase10(ctx context.Context, op string, first error) ([]byte, error) {
+	// The old transport is closed by the netconf session's receive loop,
+	// which ends when the device drops the connection; closing it here
+	// too would race with that.
+	p := c.profile
+	p.NetconfBase = "1.0"
+	dctx, cancel := context.WithTimeout(ctx, p.TimeoutOr(config.DefaultTimeout))
+	n, err := Dial(dctx, &p)
+	cancel()
+	if err != nil {
+		return nil, fmt.Errorf("%w; the device closed the session on its first RPC, which some devices do with chunked framing (NETCONF 1.1), and reconnecting with NETCONF 1.0 failed: %v", first, err)
+	}
+	c.sess, c.tr, c.chunked, c.profile = n.sess, n.tr, false, p
+	if c.ShowRPC != nil {
+		fmt.Fprintf(c.ShowRPC, "-- device closed the chunked session; reconnected with NETCONF 1.0 (session-id %d)\n", c.SessionID())
+	}
+	raw, err := c.timedCall(ctx, op)
+	if err != nil {
+		if c.lost != nil || ctx.Err() != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%w; the device closed the session on its first RPC with chunked (NETCONF 1.1) and with NETCONF 1.0 framing", first)
+	}
+	if c.OnBaseFallback != nil {
+		c.OnBaseFallback()
+	}
+	return raw, nil
 }
 
 func (c *Client) call(ctx context.Context, op string) ([]byte, error) {

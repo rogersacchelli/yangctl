@@ -40,6 +40,9 @@ type Profile struct {
 	// NetconfBase is "1.0" to advertise only NETCONF base:1.0 (end-of-message
 	// framing); "" negotiates 1.1 (chunked) when the device offers it.
 	NetconfBase string
+	// NetconfBaseExplicit is set when netconf-base came from a flag or the
+	// environment (not the files): yangctl then never rewrites it.
+	NetconfBaseExplicit bool
 }
 
 // DefaultTimeout applies when no timeout is set.
@@ -270,6 +273,12 @@ func (f *files) lookup(device string, fs *pflag.FlagSet) (*Profile, Source, erro
 		Timeout:  v.GetDuration(KeyTimeout),
 
 		NetconfBase: v.GetString(KeyNetconfBase),
+	}
+	if fl := fs.Lookup(KeyNetconfBase); fl != nil && fl.Changed {
+		p.NetconfBaseExplicit = true
+	}
+	if _, ok := os.LookupEnv("YANGCTL_NETCONF_BASE"); ok {
+		p.NetconfBaseExplicit = true
 	}
 	switch p.NetconfBase {
 	case "", "1.1":

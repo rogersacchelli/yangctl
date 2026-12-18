@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- When a device closes a chunked (NETCONF 1.1) session on its first RPC,
+  yangctl reconnects with NETCONF 1.0 and sends the RPC again. If that works,
+  it saves `netconf-base: "1.0"` in the device's profile (unless
+  `--netconf-base` or `YANGCTL_NETCONF_BASE` is set) and says so on stderr.
+
 ## v0.1.0 — 2026-12-06
 
 - `yangctl shell <device>`: an interactive session that keeps one NETCONF

@@ -70,4 +70,7 @@ Cobra + Viper, `openconfig/goyang` (YANG parsing), `scrapligo` or `nemith/netcon
   runGet/loadIndex use the shell's session and index (withClient). Startup runs
   schemasync.Check (content-id, else module list vs manifest) and refuses when out of sync.
   Line editing: github.com/chzyer/readline (pure Go, MIT).
+- base:1.0 fallback: nc.Client.Call redials with base:1.0 and resends when a chunked session dies on
+  its first RPC; OnBaseFallback (cmd/root.go baseFallback) saves netconf-base via config.SetNetconfBase
+  unless Profile.NetconfBaseExplicit (flag/env).
 - Next: merge NMDA + legacy `-state` trees, features, netopeer2 integration test.

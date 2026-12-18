@@ -89,6 +89,7 @@ func connect(cmd *cobra.Command) (*config.Profile, *nc.Client, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	c.OnBaseFallback = baseFallback(p)
 	if showRPC {
 		c.ShowRPC = os.Stderr
 		fmt.Fprintf(os.Stderr, "<-- hello (session-id %d)\n", c.SessionID())
@@ -97,6 +98,30 @@ func connect(cmd *cobra.Command) (*config.Profile, *nc.Client, error) {
 		}
 	}
 	return p, c, nil
+}
+
+// baseFallback is the client's OnBaseFallback for p: the device closed a
+// chunked session and answered with NETCONF 1.0. p uses 1.0 from then on
+// (shell reconnects), and the device's profile in the config file gets
+// netconf-base: "1.0", unless netconf-base was given by flag or environment.
+func baseFallback(p *config.Profile) func() {
+	return func() {
+		p.NetconfBase = "1.0"
+		msg := fmt.Sprintf("%s closed the session on its first chunked (NETCONF 1.1) RPC; retried with NETCONF 1.0", p.Name)
+		if p.NetconfBaseExplicit {
+			fmt.Fprintf(os.Stderr, "%s (netconf-base was given by flag or environment, so nothing was saved)\n", msg)
+			return
+		}
+		path, ok, err := config.SetNetconfBase(p.Name, "1.0")
+		switch {
+		case err != nil:
+			fmt.Fprintf(os.Stderr, "%s; saving netconf-base failed: %v\n", msg, err)
+		case !ok:
+			fmt.Fprintf(os.Stderr, "%s; to skip the retry next time: yangctl configure %s --netconf-base 1.0\n", msg, p.Name)
+		default:
+			fmt.Fprintf(os.Stderr, "%s and saved netconf-base: \"1.0\" for %s in %s\n", msg, p.Name, path)
+		}
+	}
 }
 
 // withClient runs f with a NETCONF session: the shell's, if one is open,
