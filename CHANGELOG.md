@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.2 — 2026-12-18
 
 - When a device closes a chunked (NETCONF 1.1) session on its first RPC,
   yangctl reconnects with NETCONF 1.0 and sends the RPC again. If that works,
