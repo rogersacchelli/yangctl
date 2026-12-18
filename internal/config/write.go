@@ -71,6 +71,25 @@ func Save(device string, s Settings) (configPath, credsPath string, err error) {
 	return configPath, credsPath, err
 }
 
+// SetNetconfBase sets netconf-base for a device that has a profile in
+// ~/.yangctl/config, leaving every other key and comment alone. It reports
+// false (and writes nothing) when the device has no profile there.
+func SetNetconfBase(device, base string) (configPath string, ok bool, err error) {
+	f, err := readFiles()
+	if err != nil {
+		return "", false, err
+	}
+	if _, in := f.profiles[device]; !in {
+		return f.configPath, false, nil
+	}
+	err = editYAML(f.configPath, func(root *yaml.Node) {
+		if prof := mapping(mapping(root, "profiles", true), device, false); prof != nil {
+			set(prof, KeyNetconfBase, base)
+		}
+	})
+	return f.configPath, err == nil, err
+}
+
 // editYAML loads path (or starts an empty mapping), applies fn to the root
 // mapping, and writes the file back atomically with mode 0600.
 func editYAML(path string, fn func(root *yaml.Node)) error {

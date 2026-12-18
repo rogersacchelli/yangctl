@@ -254,9 +254,13 @@ first.
 - Some devices drop the session when RPCs are pipelined; `schema
   sync` is sequential by default (`--workers`).
 - Some devices close the session on the first RPC when
-  chunked framing (NETCONF 1.1) is negotiated. Set `netconf-base: "1.0"` on the
-  device (`yangctl configure <device> --netconf-base 1.0`); yangctl suggests it
-  when a 1.1 session dies on its first RPC.
+  chunked framing (NETCONF 1.1) is negotiated. yangctl then reconnects
+  advertising base:1.0 only and sends the RPC again; if that works it saves
+  `netconf-base: "1.0"` in the device's profile in `~/.yangctl/config` (and
+  says so on stderr), so later commands connect with 1.0 directly. Nothing is
+  saved when `--netconf-base` or `YANGCTL_NETCONF_BASE` is set, or when the
+  device has no profile. To set it by hand:
+  `yangctl configure <device> --netconf-base 1.0`.
 
 ## Dev target
 
